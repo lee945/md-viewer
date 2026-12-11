@@ -41,6 +41,8 @@ export function buildStandaloneHtml(options: {
   title: string
   preset: ThemePreset
   scheme: ColorScheme
+  /** PDF 导出用：强制白色纸张背景，不受当前深浅色主题影响 */
+  whitePage?: boolean
 }): string {
   const vars = paletteToVars(THEMES[options.preset].scheme[options.scheme])
   const rootVars = Object.entries(vars)
@@ -65,7 +67,14 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
 body { font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; }
 .markdown-body { padding: 40px 32px; }
 ${markdownCss}
+${
+  options.whitePage
+    ? `:root { --bg: #ffffff; }
+html, body, .markdown-body { background: #ffffff; }`
+    : ''
+}
 @media print {
+  html, body { background: #ffffff; }
   .markdown-body { max-width: none; padding: 0; }
   .copy-btn, .code-lang-tag { display: none; }
 }

@@ -54,11 +54,13 @@ export default function App() {
       return
     }
     const source = editorViewRef.current?.state.doc.toString() ?? file.content
+    // PDF 固定白色纸张 + 浅色配色，避免深色主题把整页铺黑
+    const exportScheme = format === 'pdf' ? 'light' : state.theme
     try {
       const body = await renderMarkdown(source, {
         docPath: file.path,
         preset: state.preset,
-        scheme: state.theme
+        scheme: exportScheme
       })
       const inlined = await inlineExportImages(body)
       const title = file.path.split(/[\\/]/).pop() ?? 'document'
@@ -66,7 +68,8 @@ export default function App() {
         bodyHtml: inlined,
         title,
         preset: state.preset,
-        scheme: state.theme
+        scheme: exportScheme,
+        whitePage: format === 'pdf'
       })
       const base = file.path.replace(/\.[^./\\]+$/, '')
       const target = `${base}.${format}`
