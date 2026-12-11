@@ -67,6 +67,18 @@ export function saveWorkspace(path: string | null): void {
   else localStorage.removeItem(WORKSPACE_KEY)
 }
 
+const LAST_FILE_KEY = 'mdv.lastFile'
+
+/** 会话恢复：上次打开的文档 */
+export function loadLastFile(): string | null {
+  return localStorage.getItem(LAST_FILE_KEY) || null
+}
+
+export function saveLastFile(path: string | null): void {
+  if (path) localStorage.setItem(LAST_FILE_KEY, path)
+  else localStorage.removeItem(LAST_FILE_KEY)
+}
+
 const SCROLLS_KEY = 'mdv.scrolls'
 const SCROLL_LIMIT = 200
 

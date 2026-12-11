@@ -12,12 +12,14 @@ import type {
 import { isPathInside } from '@shared/paths'
 import { normalizePreset, type ThemePreset } from '@shared/themes'
 import {
+  loadLastFile,
   loadRecentFiles,
   loadRecentWorkspaces,
   loadWorkspace,
   pruneRecent,
   pushRecent,
   samePath,
+  saveLastFile,
   saveRecentFiles,
   saveRecentWorkspaces,
   saveWorkspace
@@ -77,6 +79,9 @@ interface AppState {
   setContent(content: string): void
   save(content: string): Promise<boolean>
   reloadFromDisk(): Promise<void>
+  /** 当前文档被删除/移动后清空编辑器区 */
+  closeFile(): void
+  setError(message: string): void
   setOutline(outline: OutlineItem[]): void
   setActiveId(id: string | null): void
   setSidebarTab(tab: SidebarTab): void
@@ -171,6 +176,7 @@ function applyFile(get: GetState, set: SetState, data: FileOpenResult): void {
   const recentFiles = pushRecent(get().recentFiles, { path: data.file.path, time: Date.now() })
   saveRecentFiles(recentFiles)
   saveWorkspace(data.workspaceRoot)
+  saveLastFile(data.file.path)
   const previousRoot = get().workspaceRoot
   const workspaceChanged =
     !previousRoot || !samePath(previousRoot, data.workspaceRoot)
@@ -195,6 +201,7 @@ function applyWorkspaceRoot(get: GetState, set: SetState, root: string): void {
   const current = get()
   // 当前文件不再属于新工作区时清空预览
   const keepFile = current.file !== null && isPathInside(root, current.file.path)
+  if (!keepFile) saveLastFile(null)
   set({
     workspaceRoot: root,
     recentWorkspaces,
@@ -234,6 +241,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   pendingJump: null,
 
   async bootstrap() {
+    // 先取上次打开的文档：恢复工作区时会清空 lastFile（此刻还没有当前文档）
+    const last = loadLastFile()
     set({ recentFiles: loadRecentFiles(), recentWorkspaces: loadRecentWorkspaces() })
 
     // 主进程是工作区根的唯一权威；持久化值只在主进程为空时用于恢复
@@ -256,7 +265,26 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     const path = await window.api.takeStartupFile()
-    if (path) await get().openPath(path)
+    if (path) {
+      await get().openPath(path)
+      return
+    }
+    // 独立窗口通过查询参数指定要打开的文档，不做会话恢复
+    const queryFile = new URLSearchParams(window.location.search).get('file')
+    if (queryFile) {
+      await get().openPath(queryFile)
+      return
+    }
+    // 会话恢复：重开上次的文档（仅限仍在工作区内）
+    if (!last) return
+    const root = get().workspaceRoot
+    if (!root || !isPathInside(root, last)) {
+      saveLastFile(null)
+      return
+    }
+    const result = await window.api.openPath(last)
+    if (result.ok) applyFile(get, set, result.data)
+    else saveLastFile(null)
   },
 
   async openDialog() {
@@ -422,6 +450,24 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setOutline(outline) {
     set({ outline })
+  },
+
+  closeFile() {
+    saveLastFile(null)
+    set({
+      file: null,
+      savedContent: null,
+      dirty: false,
+      saving: false,
+      outline: [],
+      activeId: null,
+      pendingJump: null
+    })
+    window.api.setDirty(false)
+  },
+
+  setError(message) {
+    set({ error: message })
   },
 
   setActiveId(id) {

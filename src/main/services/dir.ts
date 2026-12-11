@@ -22,11 +22,14 @@ export async function listDirectory(root: string, dir: string): Promise<DirEntry
   for (const dirent of dirents) {
     if (dirent.name.startsWith('.')) continue
     const full = path.join(resolvedDir, dirent.name)
-    if (dirent.isDirectory()) {
-      entries.push({ name: dirent.name, path: full, isDir: true })
-    } else if (dirent.isFile() && MARKDOWN_EXT.test(dirent.name)) {
-      entries.push({ name: dirent.name, path: full, isDir: false })
+    if (!dirent.isDirectory() && !(dirent.isFile() && MARKDOWN_EXT.test(dirent.name))) continue
+    let mtime = 0
+    try {
+      mtime = (await fs.stat(full)).mtimeMs
+    } catch {
+      mtime = 0
     }
+    entries.push({ name: dirent.name, path: full, isDir: dirent.isDirectory(), mtime })
   }
 
   entries.sort((a, b) => {

@@ -47,7 +47,15 @@ export interface FileOpenResult {
   workspaceRoot: string
 }
 
-export type IpcErrorCode = 'ENOENT' | 'EACCES' | 'ENOTDIR' | 'EISDIR' | 'ECONFLICT' | 'UNKNOWN'
+export type IpcErrorCode =
+  | 'ENOENT'
+  | 'EACCES'
+  | 'ENOTDIR'
+  | 'EISDIR'
+  | 'ECONFLICT'
+  | 'EEXIST'
+  | 'EINVAL'
+  | 'UNKNOWN'
 
 export type IpcResult<T> =
   | { ok: true; data: T }
@@ -62,6 +70,8 @@ export interface DirEntry {
   name: string
   path: string
   isDir: boolean
+  /** 修改时间（毫秒），用于文件树按时间排序 */
+  mtime: number
 }
 
 export interface SearchMatch {
@@ -107,6 +117,16 @@ export interface DesktopAPI {
   onMenuSetPreset(cb: (preset: ThemePreset) => void): () => void
   openExternal(url: string): void
   listDir(path: string): Promise<IpcResult<DirEntry[]>>
+  /** 在工作区内新建文件或文件夹，返回新路径 */
+  createEntry(dirPath: string, name: string, isDir: boolean): Promise<IpcResult<{ path: string }>>
+  /** 重命名文件或文件夹（仅改名），返回新路径 */
+  renameEntry(targetPath: string, newName: string): Promise<IpcResult<{ path: string }>>
+  /** 移入回收站；用户取消时 data 为 null */
+  deleteEntry(targetPath: string): Promise<IpcResult<{ path: string } | null>>
+  /** 在资源管理器中定位文件/文件夹 */
+  showInFolder(targetPath: string): void
+  /** 用新窗口打开文档 */
+  openInNewWindow(filePath: string): void
   /** 在工作区内递归搜索文本文件（字面量、忽略大小写） */
   searchWorkspace(query: string): Promise<IpcResult<SearchResult>>
   onFileChanged(cb: (path: string) => void): () => void

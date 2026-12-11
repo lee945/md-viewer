@@ -56,6 +56,18 @@ const api: DesktopAPI = {
     ipcRenderer.send(IPC.openExternal, url)
   },
   listDir: (dirPath: string) => ipcRenderer.invoke(IPC.listDir, dirPath) as Promise<IpcResult<DirEntry[]>>,
+  createEntry: (dirPath: string, name: string, isDir: boolean) =>
+    ipcRenderer.invoke(IPC.fsCreate, dirPath, name, isDir) as Promise<IpcResult<{ path: string }>>,
+  renameEntry: (targetPath: string, newName: string) =>
+    ipcRenderer.invoke(IPC.fsRename, targetPath, newName) as Promise<IpcResult<{ path: string }>>,
+  deleteEntry: (targetPath: string) =>
+    ipcRenderer.invoke(IPC.fsDelete, targetPath) as Promise<IpcResult<{ path: string } | null>>,
+  showInFolder: (targetPath: string) => {
+    ipcRenderer.send(IPC.showInFolder, targetPath)
+  },
+  openInNewWindow: (filePath: string) => {
+    ipcRenderer.send(IPC.openInNewWindow, filePath)
+  },
   searchWorkspace: (query: string) =>
     ipcRenderer.invoke(IPC.workspaceSearch, query) as Promise<IpcResult<SearchResult>>,
   onFileChanged: (cb) => subscribe<string>(IPC.fileChanged, cb),

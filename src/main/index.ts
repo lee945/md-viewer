@@ -18,6 +18,7 @@ import { buildMenu } from './menu'
 import { registerAssetProtocol } from './services/assets'
 import { findMarkdownArg } from './services/argv'
 import { listDirectory } from './services/dir'
+import { createEntry, renameEntry } from './services/fileops'
 import { searchWorkspace } from './services/search'
 import { readMarkdownFile, writeMarkdownFile } from './services/text'
 import { DirWatchers, FileWatcher, type WatchFactory } from './services/watcher'
@@ -42,6 +43,18 @@ let pendingPath: string | null = null
 let currentFilePath: string | null = null
 let rendererDirty = false
 let allowClose = false
+
+/** 独立窗口（新窗口打开文档）的脏状态与关闭许可，按 webContents.id 记录 */
+const detachedWindows = new Map<number, { dirty: boolean; allowClose: boolean }>()
+
+function detachedState(contentsId: number): { dirty: boolean; allowClose: boolean } {
+  let state = detachedWindows.get(contentsId)
+  if (!state) {
+    state = { dirty: false, allowClose: false }
+    detachedWindows.set(contentsId, state)
+  }
+  return state
+}
 
 /** 渲染进程同步过来的偏好，仅用于菜单选中态 */
 let prefs: PrefsState = {
@@ -170,6 +183,77 @@ async function promptUnsavedClose(): Promise<void> {
   mainWindow.webContents.send(IPC.requestSaveAndClose)
 }
 
+async function promptDetachedClose(win: BrowserWindow, contentsId: number): Promise<void> {
+  if (win.isDestroyed()) return
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: '未保存的修改',
+    message: '当前文件有未保存的修改。',
+    detail: '关闭窗口前是否保存？',
+    buttons: ['保存并关闭', '不保存', '取消'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true
+  })
+  if (response === 2 || win.isDestroyed()) return
+  if (response === 1) {
+    detachedState(contentsId).allowClose = true
+    win.close()
+    return
+  }
+  win.webContents.send(IPC.requestSaveAndClose)
+}
+
+/** 在独立窗口打开文档：文件路径通过查询参数交给渲染进程 */
+function createDetachedWindow(filePath: string): void {
+  const win = new BrowserWindow({
+    width: 1200,
+    height: 820,
+    minWidth: 720,
+    minHeight: 480,
+    show: false,
+    backgroundColor: '#22272e',
+    title: 'MD Viewer',
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: false,
+      devTools: isDev
+    }
+  })
+  const contentsId = win.webContents.id
+  win.once('ready-to-show', () => win.show())
+  win.on('close', (event) => {
+    const state = detachedState(contentsId)
+    if (state.allowClose || !state.dirty) return
+    event.preventDefault()
+    void promptDetachedClose(win, contentsId)
+  })
+  win.on('closed', () => {
+    detachedWindows.delete(contentsId)
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault()
+  })
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl) {
+    const url = new URL(devUrl)
+    url.searchParams.set('file', filePath)
+    void win.loadURL(url.toString())
+  } else {
+    void win.loadFile(path.join(__dirname, '../renderer/index.html'), {
+      query: { file: filePath }
+    })
+  }
+}
+
 function refreshMenu(): void {
   buildMenu({
     openFile: () => mainWindow?.webContents.send(IPC.menuOpenFile),
@@ -191,7 +275,9 @@ function errorCode(err: unknown): IpcErrorCode {
     code === 'EACCES' ||
     code === 'ENOTDIR' ||
     code === 'EISDIR' ||
-    code === 'ECONFLICT'
+    code === 'ECONFLICT' ||
+    code === 'EEXIST' ||
+    code === 'EINVAL'
   ) {
     return code
   }
@@ -377,6 +463,84 @@ function registerIpc(): void {
     }
   })
 
+  ipcMain.handle(IPC.fsCreate, async (event, dirPath: unknown, name: unknown, isDir: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (typeof dirPath !== 'string' || dirPath.length === 0 || dirPath.includes('\0')) {
+      return { ok: false, error: '无效的目录路径' }
+    }
+    if (typeof name !== 'string' || name.trim().length === 0) {
+      return { ok: false, error: '请输入名称' }
+    }
+    if (typeof isDir !== 'boolean') return { ok: false, error: '无效的参数' }
+    const root = getWorkspaceRoot()
+    if (!root) return { ok: false, error: '尚未打开工作区' }
+    if (!isInsideWorkspace(dirPath)) return { ok: false, error: '目录不在工作区内' }
+    try {
+      return { ok: true, data: { path: await createEntry(root, dirPath, name, isDir) } }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.handle(IPC.fsRename, async (event, targetPath: unknown, newName: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (typeof targetPath !== 'string' || targetPath.length === 0 || targetPath.includes('\0')) {
+      return { ok: false, error: '无效的路径' }
+    }
+    if (typeof newName !== 'string' || newName.trim().length === 0) {
+      return { ok: false, error: '请输入新的名称' }
+    }
+    const root = getWorkspaceRoot()
+    if (!root) return { ok: false, error: '尚未打开工作区' }
+    if (!isInsideWorkspace(targetPath)) return { ok: false, error: '路径不在工作区内' }
+    try {
+      return { ok: true, data: { path: await renameEntry(root, targetPath, newName) } }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.handle(IPC.fsDelete, async (event, targetPath: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (typeof targetPath !== 'string' || targetPath.length === 0 || targetPath.includes('\0')) {
+      return { ok: false, error: '无效的路径' }
+    }
+    if (!isInsideWorkspace(targetPath)) return { ok: false, error: '路径不在工作区内' }
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const name = path.basename(targetPath)
+    const confirmed = await dialog.showMessageBox(win ?? mainWindow!, {
+      type: 'warning',
+      title: '删除',
+      message: `确定删除「${name}」吗？`,
+      detail: '会移入回收站，可以从回收站还原。',
+      buttons: ['移入回收站', '取消'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true
+    })
+    if (confirmed.response !== 0) return { ok: true, data: null }
+    try {
+      await shell.trashItem(path.resolve(targetPath))
+      return { ok: true, data: { path: targetPath } }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.on(IPC.showInFolder, (event, target: unknown) => {
+    if (!isTrusted(event)) return
+    if (typeof target !== 'string' || target.length === 0 || target.includes('\0')) return
+    if (!isInsideWorkspace(target)) return
+    shell.showItemInFolder(path.resolve(target))
+  })
+
+  ipcMain.on(IPC.openInNewWindow, (event, target: unknown) => {
+    if (!isTrusted(event)) return
+    if (typeof target !== 'string' || target.length === 0 || target.includes('\0')) return
+    if (!isInsideWorkspace(target)) return
+    createDetachedWindow(path.resolve(target))
+  })
+
   ipcMain.handle(IPC.workspaceSearch, async (event, query: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
     if (typeof query !== 'string' || query.trim().length === 0 || query.length > 200) {
@@ -440,8 +604,12 @@ function registerIpc(): void {
 
   ipcMain.on(IPC.setDirty, (event, dirty: unknown) => {
     if (!isTrusted(event)) return
-    rendererDirty = Boolean(dirty)
-    updateTitle()
+    const value = Boolean(dirty)
+    detachedState(event.sender.id).dirty = value
+    if (mainWindow && event.sender === mainWindow.webContents) {
+      rendererDirty = value
+      updateTitle()
+    }
   })
 
   ipcMain.handle(IPC.confirmDiscard, async (event) => {
@@ -478,8 +646,15 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.closeConfirmed, (event) => {
     if (!isTrusted(event)) return
-    allowClose = true
-    mainWindow?.close()
+    if (mainWindow && event.sender === mainWindow.webContents) {
+      allowClose = true
+      mainWindow.close()
+      return
+    }
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return
+    detachedState(event.sender.id).allowClose = true
+    win.close()
   })
 
   ipcMain.handle(IPC.copyImageToAssets, async (event, srcPath: unknown, docPath: unknown) => {
