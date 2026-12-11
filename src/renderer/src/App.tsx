@@ -4,6 +4,7 @@ import { useAppStore, registerContentGetter } from './stores/app.store'
 import { useReadingStore } from './stores/reading.store'
 import { samePath } from './stores/persist'
 import Sidebar from './components/Sidebar'
+import TabBar from './components/TabBar'
 import Preview from './components/Preview'
 import SplitLayout from './components/SplitLayout'
 import Welcome from './components/Welcome'
@@ -193,22 +194,25 @@ export default function App() {
         {file || workspaceRoot ? (
           <>
             <Sidebar />
-            {file ? (
-              <SplitLayout
-                editor={
-                  <EditorPane
-                    onReady={handleEditorReady}
-                    onContent={(doc) => useAppStore.getState().setContent(doc)}
-                    onSave={(doc) => {
-                      void saveNow(doc)
-                    }}
-                  />
-                }
-                preview={<Preview getEditorView={getEditorView} />}
-              />
-            ) : (
-              <Welcome />
-            )}
+            <div className="editor-column">
+              <TabBar />
+              {file ? (
+                <SplitLayout
+                  editor={
+                    <EditorPane
+                      onReady={handleEditorReady}
+                      onContent={(doc) => useAppStore.getState().setContent(doc)}
+                      onSave={(doc) => {
+                        void saveNow(doc)
+                      }}
+                    />
+                  }
+                  preview={<Preview getEditorView={getEditorView} />}
+                />
+              ) : (
+                <Welcome />
+              )}
+            </div>
           </>
         ) : (
           <Welcome />

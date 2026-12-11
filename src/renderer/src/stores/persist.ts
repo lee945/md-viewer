@@ -79,6 +79,24 @@ export function saveLastFile(path: string | null): void {
   else localStorage.removeItem(LAST_FILE_KEY)
 }
 
+const TABS_KEY = 'mdv.tabs'
+const TABS_LIMIT = 20
+
+/** 打开的标签页（绝对路径）；数量有上限，超出的丢弃最早打开的 */
+export function loadTabs(): string[] {
+  try {
+    const data: unknown = JSON.parse(localStorage.getItem(TABS_KEY) ?? '[]')
+    if (!Array.isArray(data)) return []
+    return data.filter((item): item is string => typeof item === 'string' && item.length > 0).slice(0, TABS_LIMIT)
+  } catch {
+    return []
+  }
+}
+
+export function saveTabs(paths: string[]): void {
+  localStorage.setItem(TABS_KEY, JSON.stringify(paths.slice(0, TABS_LIMIT)))
+}
+
 const SCROLLS_KEY = 'mdv.scrolls'
 const SCROLL_LIMIT = 200
 

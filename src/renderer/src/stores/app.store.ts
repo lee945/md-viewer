@@ -15,6 +15,7 @@ import {
   loadLastFile,
   loadRecentFiles,
   loadRecentWorkspaces,
+  loadTabs,
   loadWorkspace,
   pruneRecent,
   pushRecent,
@@ -22,6 +23,7 @@ import {
   saveLastFile,
   saveRecentFiles,
   saveRecentWorkspaces,
+  saveTabs,
   saveWorkspace
 } from './persist'
 
@@ -59,6 +61,8 @@ interface AppState {
   sidebarTab: SidebarTab
   recentFiles: RecentEntry[]
   recentWorkspaces: RecentEntry[]
+  /** 打开标签页的绝对路径（最近打开顺序） */
+  tabs: string[]
   searchQuery: string
   searchResults: SearchResult | null
   searching: boolean
@@ -67,6 +71,8 @@ interface AppState {
   bootstrap(): Promise<void>
   openDialog(): Promise<void>
   openPath(path: string): Promise<void>
+  switchTab(path: string): Promise<void>
+  closeTab(path: string): Promise<void>
   openWorkspaceDialog(): Promise<void>
   openWorkspace(path: string): Promise<void>
   openRecentFile(path: string): Promise<void>
@@ -102,6 +108,9 @@ const VIEW_MODE_KEY = 'mdv.viewMode'
 const IMAGE_SAVE_KEY = 'mdv.image-save'
 
 let queue: Promise<void> = Promise.resolve()
+
+/** 独立窗口（?file=）与主窗口共享 localStorage，但不读写标签与上次文档，避免互相污染 */
+const detachedWindow = new URLSearchParams(window.location.search).has('file')
 
 /** 只采纳最后一次搜索的结果，避免慢请求覆盖新关键词 */
 let searchToken = 0
@@ -176,7 +185,13 @@ function applyFile(get: GetState, set: SetState, data: FileOpenResult): void {
   const recentFiles = pushRecent(get().recentFiles, { path: data.file.path, time: Date.now() })
   saveRecentFiles(recentFiles)
   saveWorkspace(data.workspaceRoot)
-  saveLastFile(data.file.path)
+  if (!detachedWindow) saveLastFile(data.file.path)
+  const existingTabs = get().tabs
+  const tabIndex = existingTabs.findIndex((tab) => samePath(tab, data.file.path))
+  // 已打开的文档保持原位，只有新文档追加到末尾
+  const nextTabs =
+    tabIndex >= 0 ? existingTabs : [...existingTabs, data.file.path].slice(-20)
+  if (!detachedWindow) saveTabs(nextTabs)
   const previousRoot = get().workspaceRoot
   const workspaceChanged =
     !previousRoot || !samePath(previousRoot, data.workspaceRoot)
@@ -184,6 +199,7 @@ function applyFile(get: GetState, set: SetState, data: FileOpenResult): void {
     file: data.file,
     workspaceRoot: data.workspaceRoot,
     recentFiles,
+    tabs: nextTabs,
     loading: false,
     savedContent: data.file.content,
     dirty: false,
@@ -201,11 +217,17 @@ function applyWorkspaceRoot(get: GetState, set: SetState, root: string): void {
   const current = get()
   // 当前文件不再属于新工作区时清空预览
   const keepFile = current.file !== null && isPathInside(root, current.file.path)
-  if (!keepFile) saveLastFile(null)
+  if (!keepFile && !detachedWindow) saveLastFile(null)
+  const nextTabs = current.tabs.filter((tab) => isPathInside(root, tab))
+  if (keepFile && current.file && !nextTabs.some((tab) => samePath(tab, current.file!.path))) {
+    nextTabs.push(current.file.path)
+  }
+  if (!detachedWindow) saveTabs(nextTabs)
   set({
     workspaceRoot: root,
     recentWorkspaces,
     loading: false,
+    tabs: nextTabs,
     file: keepFile ? current.file : null,
     savedContent: keepFile ? current.savedContent : null,
     dirty: keepFile ? current.dirty : false,
@@ -234,6 +256,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   sidebarTab: initialSidebarTab(),
   recentFiles: [],
   recentWorkspaces: [],
+  tabs: detachedWindow ? [] : loadTabs(),
   searchQuery: '',
   searchResults: null,
   searching: false,
@@ -313,7 +336,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         if (result.code === 'ENOENT' || result.code === 'ENOTDIR') {
           const recentFiles = pruneRecent(get().recentFiles, path)
           saveRecentFiles(recentFiles)
-          set({ loading: false, error: result.error, recentFiles })
+          const tabs = get().tabs.filter((tab) => !samePath(tab, path))
+          if (!detachedWindow) saveTabs(tabs)
+          set({ loading: false, error: result.error, recentFiles, tabs })
         } else {
           set({ loading: false, error: result.error })
         }
@@ -321,6 +346,40 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       applyFile(get, set, result.data)
     })
+  },
+
+  async switchTab(path) {
+    const current = get().file
+    if (current && samePath(current.path, path)) return
+    return get().openPath(path)
+  },
+
+  async closeTab(path) {
+    const current = get().file
+    const isActive = current !== null && samePath(current.path, path)
+    if (isActive && !(await confirmLoseChanges(get))) return
+    // 放弃修改后直接切换，不再二次询问
+    if (isActive && get().dirty) set({ dirty: false })
+    const remaining = get().tabs.filter((tab) => !samePath(tab, path))
+    if (!detachedWindow) saveTabs(remaining)
+    set({ tabs: remaining })
+    if (!isActive) return
+    const next = remaining[remaining.length - 1]
+    if (next) {
+      void get().openPath(next)
+      return
+    }
+    if (!detachedWindow) saveLastFile(null)
+    set({
+      file: null,
+      savedContent: null,
+      dirty: false,
+      saving: false,
+      outline: [],
+      activeId: null,
+      pendingJump: null
+    })
+    window.api.setDirty(false)
   },
 
   async openWorkspaceDialog() {
@@ -453,7 +512,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   closeFile() {
-    saveLastFile(null)
+    const current = get().file
+    const remaining = current
+      ? get().tabs.filter((tab) => !samePath(tab, current.path))
+      : get().tabs
+    if (!detachedWindow) {
+      saveTabs(remaining)
+      saveLastFile(null)
+    }
     set({
       file: null,
       savedContent: null,
@@ -461,9 +527,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       saving: false,
       outline: [],
       activeId: null,
-      pendingJump: null
+      pendingJump: null,
+      tabs: remaining
     })
     window.api.setDirty(false)
+    const next = remaining[remaining.length - 1]
+    if (next) void get().openPath(next)
   },
 
   setError(message) {
