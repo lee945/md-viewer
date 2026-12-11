@@ -18,6 +18,8 @@ interface MenuHandlers {
   openFile(): void
   openFolder(): void
   saveFile(): void
+  exportHtml(): void
+  exportPdf(): void
   setReading(patch: Partial<ReadingSettings>): void
   setTheme(theme: ColorScheme): void
   setPreset(preset: ThemePreset): void
@@ -54,6 +56,13 @@ export function buildMenu(handlers: MenuHandlers): void {
         },
         { type: 'separator' },
         { label: '保存', accelerator: 'CmdOrCtrl+S', click: handlers.saveFile },
+        {
+          label: '导出',
+          submenu: [
+            { label: '导出 HTML…', accelerator: 'CmdOrCtrl+Shift+E', click: handlers.exportHtml },
+            { label: '导出 PDF…', click: handlers.exportPdf }
+          ]
+        },
         { type: 'separator' },
         { role: 'quit', label: '退出' }
       ]

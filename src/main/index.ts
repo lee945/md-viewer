@@ -259,6 +259,8 @@ function refreshMenu(): void {
     openFile: () => mainWindow?.webContents.send(IPC.menuOpenFile),
     openFolder: () => mainWindow?.webContents.send(IPC.menuOpenFolder),
     saveFile: () => mainWindow?.webContents.send(IPC.menuSaveFile),
+    exportHtml: () => mainWindow?.webContents.send(IPC.menuExportHtml),
+    exportPdf: () => mainWindow?.webContents.send(IPC.menuExportPdf),
     setReading: (patch) => mainWindow?.webContents.send(IPC.menuSetReading, patch),
     setTheme: (theme) => mainWindow?.webContents.send(IPC.menuSetTheme, theme),
     setPreset: (preset) => mainWindow?.webContents.send(IPC.menuSetPreset, preset),
@@ -655,6 +657,109 @@ function registerIpc(): void {
     if (!win) return
     detachedState(event.sender.id).allowClose = true
     win.close()
+  })
+
+  ipcMain.handle(IPC.readAssetDataUrl, async (event, filePath: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (typeof filePath !== 'string' || filePath.length === 0 || filePath.includes('\0')) {
+      return { ok: false, error: '无效的路径' }
+    }
+    if (!isInsideWorkspace(filePath)) return { ok: false, error: '文件不在工作区内' }
+    const ext = path.extname(filePath).toLowerCase()
+    if (!IMAGE_EXTENSIONS.has(ext)) return { ok: false, error: '不支持的图片格式' }
+    const mime =
+      {
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.gif': 'image/gif',
+        '.webp': 'image/webp',
+        '.svg': 'image/svg+xml',
+        '.avif': 'image/avif',
+        '.bmp': 'image/bmp'
+      }[ext] ?? 'application/octet-stream'
+    try {
+      const data = await fs.promises.readFile(filePath)
+      if (data.length > 20 * 1024 * 1024) return { ok: false, error: '图片超过 20MB，无法内联' }
+      return { ok: true, data: `data:${mime};base64,${data.toString('base64')}` }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.handle(IPC.exportHtml, async (event, defaultPath: unknown, html: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (
+      typeof defaultPath !== 'string' ||
+      defaultPath.length === 0 ||
+      defaultPath.includes('\0') ||
+      typeof html !== 'string' ||
+      html.length === 0
+    ) {
+      return { ok: false, error: '无效的导出参数' }
+    }
+    if (html.length > 120 * 1024 * 1024) return { ok: false, error: '导出内容过大' }
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const result = await dialog.showSaveDialog(win ?? mainWindow!, {
+      title: '导出 HTML',
+      defaultPath,
+      filters: [{ name: 'HTML 文档', extensions: ['html'] }]
+    })
+    if (result.canceled || !result.filePath) return { ok: true, data: null }
+    try {
+      await fs.promises.writeFile(result.filePath, html, 'utf8')
+      return { ok: true, data: { path: result.filePath } }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.handle(IPC.exportPdf, async (event, defaultPath: unknown, html: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (
+      typeof defaultPath !== 'string' ||
+      defaultPath.length === 0 ||
+      defaultPath.includes('\0') ||
+      typeof html !== 'string' ||
+      html.length === 0
+    ) {
+      return { ok: false, error: '无效的导出参数' }
+    }
+    if (html.length > 120 * 1024 * 1024) return { ok: false, error: '导出内容过大' }
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const result = await dialog.showSaveDialog(win ?? mainWindow!, {
+      title: '导出 PDF',
+      defaultPath,
+      filters: [{ name: 'PDF 文档', extensions: ['pdf'] }]
+    })
+    if (result.canceled || !result.filePath) return { ok: true, data: null }
+    const temp = path.join(app.getPath('temp'), `mdv-export-${process.pid}-${Date.now()}.html`)
+    const pdfWin = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true
+      }
+    })
+    try {
+      await fs.promises.writeFile(temp, html, 'utf8')
+      await pdfWin.loadFile(temp)
+      const waitAssets = pdfWin.webContents.executeJavaScript(
+        'Promise.all([document.fonts.ready, ...Array.from(document.images).filter((img) => !img.complete).map((img) => new Promise((resolve) => { img.onload = resolve; img.onerror = resolve }))])',
+        true
+      )
+      await Promise.race([waitAssets, new Promise((resolve) => setTimeout(resolve, 4000))])
+      const pdf = await pdfWin.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+      await fs.promises.writeFile(result.filePath, pdf)
+      return { ok: true, data: { path: result.filePath } }
+    } catch (err) {
+      return errorResult(err)
+    } finally {
+      if (!pdfWin.isDestroyed()) pdfWin.destroy()
+      await fs.promises.unlink(temp).catch(() => undefined)
+    }
   })
 
   ipcMain.handle(IPC.copyImageToAssets, async (event, srcPath: unknown, docPath: unknown) => {

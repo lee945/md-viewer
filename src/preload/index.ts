@@ -94,7 +94,19 @@ const api: DesktopAPI = {
   copyImageToAssets: (srcPath: string, docPath: string) =>
     ipcRenderer.invoke(IPC.copyImageToAssets, srcPath, docPath) as Promise<IpcResult<string>>,
   saveImageBuffer: (data: Uint8Array, mime: string, docPath: string) =>
-    ipcRenderer.invoke(IPC.saveImageBuffer, data, mime, docPath) as Promise<IpcResult<string>>
+    ipcRenderer.invoke(IPC.saveImageBuffer, data, mime, docPath) as Promise<IpcResult<string>>,
+  readAssetDataUrl: (filePath: string) =>
+    ipcRenderer.invoke(IPC.readAssetDataUrl, filePath) as Promise<IpcResult<string>>,
+  exportHtml: (defaultPath: string, html: string) =>
+    ipcRenderer.invoke(IPC.exportHtml, defaultPath, html) as Promise<
+      IpcResult<{ path: string } | null>
+    >,
+  exportPdf: (defaultPath: string, html: string) =>
+    ipcRenderer.invoke(IPC.exportPdf, defaultPath, html) as Promise<
+      IpcResult<{ path: string } | null>
+    >,
+  onMenuExportHtml: (cb) => subscribe(IPC.menuExportHtml, () => cb()),
+  onMenuExportPdf: (cb) => subscribe(IPC.menuExportPdf, () => cb())
 }
 
 contextBridge.exposeInMainWorld('api', api)

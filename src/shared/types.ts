@@ -150,4 +150,12 @@ export interface DesktopAPI {
   copyImageToAssets(srcPath: string, docPath: string): Promise<IpcResult<string>>
   /** 把剪贴板等来源的图片字节写入 assets/，返回 Markdown 相对路径 */
   saveImageBuffer(data: Uint8Array, mime: string, docPath: string): Promise<IpcResult<string>>
+  /** 读取本地图片为 data URL（导出时内联图片用） */
+  readAssetDataUrl(path: string): Promise<IpcResult<string>>
+  /** 保存导出的 HTML；用户取消时 data 为 null */
+  exportHtml(defaultPath: string, html: string): Promise<IpcResult<{ path: string } | null>>
+  /** 打印为 PDF 并保存；用户取消时 data 为 null */
+  exportPdf(defaultPath: string, html: string): Promise<IpcResult<{ path: string } | null>>
+  onMenuExportHtml(cb: () => void): () => void
+  onMenuExportPdf(cb: () => void): () => void
 }

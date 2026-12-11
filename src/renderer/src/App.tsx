@@ -9,6 +9,8 @@ import Preview from './components/Preview'
 import SplitLayout from './components/SplitLayout'
 import Welcome from './components/Welcome'
 import EditorPane from './editor/EditorPane'
+import { renderMarkdown } from '@renderer/markdown/render'
+import { buildStandaloneHtml, inlineExportImages } from './export/exportDoc'
 import { FONT_STACKS } from '@shared/reading'
 import { paletteToVars, THEMES } from '@shared/themes'
 
@@ -42,6 +44,40 @@ export default function App() {
     if (!state.file) return false
     const content = doc ?? editorViewRef.current?.state.doc.toString() ?? state.file.content
     return state.save(content)
+  }, [])
+
+  const exportAs = useCallback(async (format: 'html' | 'pdf') => {
+    const state = useAppStore.getState()
+    const file = state.file
+    if (!file) {
+      state.setError('没有可导出的文档')
+      return
+    }
+    const source = editorViewRef.current?.state.doc.toString() ?? file.content
+    try {
+      const body = await renderMarkdown(source, {
+        docPath: file.path,
+        preset: state.preset,
+        scheme: state.theme
+      })
+      const inlined = await inlineExportImages(body)
+      const title = file.path.split(/[\\/]/).pop() ?? 'document'
+      const html = buildStandaloneHtml({
+        bodyHtml: inlined,
+        title,
+        preset: state.preset,
+        scheme: state.theme
+      })
+      const base = file.path.replace(/\.[^./\\]+$/, '')
+      const target = `${base}.${format}`
+      const result =
+        format === 'html'
+          ? await window.api.exportHtml(target, html)
+          : await window.api.exportPdf(target, html)
+      if (!result.ok) state.setError(result.error)
+    } catch (error) {
+      state.setError(error instanceof Error ? error.message : String(error))
+    }
   }, [])
 
   useLayoutEffect(() => {
@@ -112,6 +148,19 @@ export default function App() {
       offSaveClose()
     }
   }, [saveNow])
+
+  useEffect(() => {
+    const offHtml = window.api.onMenuExportHtml(() => {
+      void exportAs('html')
+    })
+    const offPdf = window.api.onMenuExportPdf(() => {
+      void exportAs('pdf')
+    })
+    return () => {
+      offHtml()
+      offPdf()
+    }
+  }, [exportAs])
 
   useEffect(() => {
     setExternal(null)

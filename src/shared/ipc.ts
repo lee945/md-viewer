@@ -34,5 +34,10 @@ export const IPC = {
   requestSaveAndClose: 'app:request-save-close',
   closeConfirmed: 'app:close-confirmed',
   copyImageToAssets: 'image:copy-to-assets',
-  saveImageBuffer: 'image:save-buffer'
+  saveImageBuffer: 'image:save-buffer',
+  readAssetDataUrl: 'image:read-data-url',
+  exportHtml: 'export:html',
+  exportPdf: 'export:pdf',
+  menuExportHtml: 'menu:export-html',
+  menuExportPdf: 'menu:export-pdf'
 } as const
