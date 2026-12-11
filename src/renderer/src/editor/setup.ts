@@ -106,12 +106,21 @@ const editorTheme = EditorView.theme({
   '.cm-selectionMatch': {
     backgroundColor: 'color-mix(in srgb, var(--accent) 15%, transparent)'
   },
+  '.cm-panel.cm-search': { color: 'var(--text)' },
+  '.cm-panel.cm-search label': { color: 'var(--text)' },
+  // CM 基础主题给按钮铺了浅色渐变（且不随明暗主题变化），深色下会变成浅底浅字；
+  // 用 background 简写清掉渐变，统一走主题变量
   '.cm-panel.cm-search input, .cm-panel.cm-search button': {
-    backgroundColor: 'var(--bg)',
+    background: 'var(--bg)',
+    backgroundImage: 'none',
     border: '1px solid var(--border)',
     color: 'var(--text)',
     borderRadius: '4px',
     padding: '2px 6px'
+  },
+  '.cm-panel.cm-search button:hover': {
+    background: 'var(--bg-hover)',
+    backgroundImage: 'none'
   },
   '.cm-tooltip': {
     backgroundColor: 'var(--bg-elevated)',
@@ -171,6 +180,26 @@ export function createEditorState(
       highlightSelectionMatches(),
       markdown({ base: markdownLanguage }),
       syntaxHighlighting(markdownHighlight),
+      // 查找/替换面板默认英文，这里换成中文（键名来自 @codemirror/search）
+      EditorState.phrases.of({
+        Find: '查找',
+        Replace: '替换',
+        next: '下一个',
+        previous: '上一个',
+        all: '全部',
+        'match case': '区分大小写',
+        regexp: '正则表达式',
+        'by word': '全词匹配',
+        replace: '替换',
+        'replace all': '全部替换',
+        close: '关闭',
+        'Go to line': '跳转到行',
+        go: '跳转',
+        'on line': '在第几行',
+        'current match': '当前匹配',
+        'replaced match on line $': '已替换第 $ 行的匹配',
+        'replaced $ matches': '已替换 $ 处匹配'
+      }),
       livePreviewCompartment.of(livePreviewFor(options)),
       editorTheme,
       keymap.of([

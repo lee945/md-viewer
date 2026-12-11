@@ -64,6 +64,31 @@ export interface DirEntry {
   isDir: boolean
 }
 
+export interface SearchMatch {
+  /** 1 起始的行号 */
+  line: number
+  /** 命中在源行内的 0 起始列号（用于打开后定位） */
+  column: number
+  length: number
+  /** 展示用行文本（过长时围绕命中截断） */
+  text: string
+  /** 命中在展示文本中的 0 起始列号（用于高亮） */
+  displayColumn: number
+}
+
+export interface SearchFileResult {
+  path: string
+  name: string
+  matches: SearchMatch[]
+}
+
+export interface SearchResult {
+  files: SearchFileResult[]
+  matchCount: number
+  /** 是否因上限提前结束（还有未展示的结果） */
+  truncated: boolean
+}
+
 export interface DesktopAPI {
   openFileDialog(): Promise<IpcResult<FileOpenResult | null>>
   openPath(path: string): Promise<IpcResult<FileOpenResult>>
@@ -82,6 +107,8 @@ export interface DesktopAPI {
   onMenuSetPreset(cb: (preset: ThemePreset) => void): () => void
   openExternal(url: string): void
   listDir(path: string): Promise<IpcResult<DirEntry[]>>
+  /** 在工作区内递归搜索文本文件（字面量、忽略大小写） */
+  searchWorkspace(query: string): Promise<IpcResult<SearchResult>>
   onFileChanged(cb: (path: string) => void): () => void
   onDirChanged(cb: (dir: string) => void): () => void
   readFileSnapshot(path: string): Promise<IpcResult<FileInfo>>

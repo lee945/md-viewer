@@ -15,6 +15,7 @@ export const IPC = {
   menuSetPreset: 'menu:set-preset',
   openExternal: 'shell:open-external',
   listDir: 'fs:list-dir',
+  workspaceSearch: 'workspace:search',
   fileChanged: 'fs:file-changed',
   dirChanged: 'fs:dir-changed',
   readFileSnapshot: 'file:read-snapshot',

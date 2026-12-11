@@ -75,6 +75,8 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
   const scheme = useAppStore((s) => s.theme)
   const setOutline = useAppStore((s) => s.setOutline)
   const setActiveId = useAppStore((s) => s.setActiveId)
+  const pendingJump = useAppStore((s) => s.pendingJump)
+  const clearJump = useAppStore((s) => s.clearJump)
 
   const editorOptions = (): EditorOptions => ({
     viewMode: useAppStore.getState().viewMode,
@@ -155,6 +157,42 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
     externalRef.current = false
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, fileContent])
+
+  // 工作区搜索结果定位：打开目标文件后选中命中文本并滚到视口中央
+  const jumpTimers = useRef<number[]>([])
+  useEffect(
+    () => () => {
+      jumpTimers.current.forEach((timer) => window.clearTimeout(timer))
+      jumpTimers.current = []
+    },
+    []
+  )
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || !pendingJump || !filePath) return
+    if (!samePath(pendingJump.path, filePath)) return
+    if (!pathRef.current || !samePath(pathRef.current, filePath)) return
+    const doc = view.state.doc
+    const line = doc.line(Math.min(Math.max(1, pendingJump.line), doc.lines))
+    const from = Math.min(line.from + pendingJump.column, line.to)
+    const to = Math.min(from + pendingJump.length, line.to)
+    view.dispatch({
+      selection: { anchor: from, head: to },
+      effects: EditorView.scrollIntoView(from, { y: 'center' })
+    })
+    view.focus()
+    clearJump(pendingJump.nonce)
+    // 冷启动时渲染块高度在后续几帧才稳定，补几次滚动，避免命中停在视口外
+    jumpTimers.current.forEach((timer) => window.clearTimeout(timer))
+    jumpTimers.current = [100, 300, 700].map((delay) =>
+      window.setTimeout(() => {
+        if (!view.dom.isConnected) return
+        view.dispatch({
+          effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'center' })
+        })
+      }, delay)
+    )
+  }, [pendingJump, filePath, clearJump, fileContent])
 
   useEffect(() => {
     const view = viewRef.current

@@ -5,6 +5,8 @@ import type {
   FileOpenResult,
   ImageSaveMode,
   RecentEntry,
+  SearchMatch,
+  SearchResult,
   ViewMode
 } from '@shared/types'
 import { isPathInside } from '@shared/paths'
@@ -15,6 +17,7 @@ import {
   loadWorkspace,
   pruneRecent,
   pushRecent,
+  samePath,
   saveRecentFiles,
   saveRecentWorkspaces,
   saveWorkspace
@@ -26,7 +29,16 @@ export interface OutlineItem {
   text: string
 }
 
-export type SidebarTab = 'outline' | 'files'
+export type SidebarTab = 'outline' | 'files' | 'search'
+
+/** 点击搜索结果后待执行的编辑器定位 */
+export interface SearchJump {
+  path: string
+  line: number
+  column: number
+  length: number
+  nonce: number
+}
 
 interface AppState {
   file: FileInfo | null
@@ -45,6 +57,11 @@ interface AppState {
   sidebarTab: SidebarTab
   recentFiles: RecentEntry[]
   recentWorkspaces: RecentEntry[]
+  searchQuery: string
+  searchResults: SearchResult | null
+  searching: boolean
+  searchError: string | null
+  pendingJump: SearchJump | null
   bootstrap(): Promise<void>
   openDialog(): Promise<void>
   openPath(path: string): Promise<void>
@@ -63,6 +80,10 @@ interface AppState {
   setOutline(outline: OutlineItem[]): void
   setActiveId(id: string | null): void
   setSidebarTab(tab: SidebarTab): void
+  setSearchQuery(query: string): void
+  runSearch(): Promise<void>
+  openSearchResult(path: string, match: SearchMatch): Promise<void>
+  clearJump(nonce: number): void
   clearError(): void
 }
 
@@ -76,6 +97,9 @@ const VIEW_MODE_KEY = 'mdv.viewMode'
 const IMAGE_SAVE_KEY = 'mdv.image-save'
 
 let queue: Promise<void> = Promise.resolve()
+
+/** 只采纳最后一次搜索的结果，避免慢请求覆盖新关键词 */
+let searchToken = 0
 
 /** 打开类操作串行执行，避免启动恢复、双击、第二实例互相覆盖 */
 function enqueue(task: () => Promise<void>): Promise<void> {
@@ -133,7 +157,8 @@ function initialViewMode(): ViewMode {
 }
 
 function initialSidebarTab(): SidebarTab {
-  return localStorage.getItem(SIDEBAR_TAB_KEY) === 'files' ? 'files' : 'outline'
+  const saved = localStorage.getItem(SIDEBAR_TAB_KEY)
+  return saved === 'files' || saved === 'search' ? saved : 'outline'
 }
 
 function initialImageSaveMode(): ImageSaveMode {
@@ -146,6 +171,9 @@ function applyFile(get: GetState, set: SetState, data: FileOpenResult): void {
   const recentFiles = pushRecent(get().recentFiles, { path: data.file.path, time: Date.now() })
   saveRecentFiles(recentFiles)
   saveWorkspace(data.workspaceRoot)
+  const previousRoot = get().workspaceRoot
+  const workspaceChanged =
+    !previousRoot || !samePath(previousRoot, data.workspaceRoot)
   set({
     file: data.file,
     workspaceRoot: data.workspaceRoot,
@@ -154,7 +182,9 @@ function applyFile(get: GetState, set: SetState, data: FileOpenResult): void {
     savedContent: data.file.content,
     dirty: false,
     outline: [],
-    activeId: null
+    activeId: null,
+    // 工作区变了，旧的搜索结果不再适用
+    ...(workspaceChanged ? { searchResults: null, searchError: null, pendingJump: null } : {})
   })
 }
 
@@ -173,7 +203,10 @@ function applyWorkspaceRoot(get: GetState, set: SetState, root: string): void {
     savedContent: keepFile ? current.savedContent : null,
     dirty: keepFile ? current.dirty : false,
     outline: keepFile ? current.outline : [],
-    activeId: keepFile ? current.activeId : null
+    activeId: keepFile ? current.activeId : null,
+    searchResults: null,
+    searchError: null,
+    pendingJump: null
   })
 }
 
@@ -194,6 +227,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   sidebarTab: initialSidebarTab(),
   recentFiles: [],
   recentWorkspaces: [],
+  searchQuery: '',
+  searchResults: null,
+  searching: false,
+  searchError: null,
+  pendingJump: null,
 
   async bootstrap() {
     set({ recentFiles: loadRecentFiles(), recentWorkspaces: loadRecentWorkspaces() })
@@ -393,6 +431,52 @@ export const useAppStore = create<AppState>((set, get) => ({
   setSidebarTab(tab) {
     localStorage.setItem(SIDEBAR_TAB_KEY, tab)
     set({ sidebarTab: tab })
+  },
+
+  setSearchQuery(query) {
+    set({ searchQuery: query })
+  },
+
+  async runSearch() {
+    const query = get().searchQuery.trim()
+    if (!query) {
+      searchToken++
+      set({ searchResults: null, searching: false, searchError: null })
+      return
+    }
+    if (!get().workspaceRoot) {
+      set({ searchResults: null, searching: false, searchError: '尚未打开工作区' })
+      return
+    }
+    const token = ++searchToken
+    set({ searching: true, searchError: null })
+    const result = await window.api.searchWorkspace(query)
+    if (token !== searchToken) return
+    if (!result.ok) {
+      set({ searching: false, searchResults: null, searchError: result.error })
+      return
+    }
+    set({ searching: false, searchResults: result.data, searchError: null })
+  },
+
+  async openSearchResult(path, match) {
+    const current = get().file
+    if (!current || !samePath(current.path, path)) await get().openPath(path)
+    const file = get().file
+    if (!file || !samePath(file.path, path)) return
+    set({
+      pendingJump: {
+        path: file.path,
+        line: match.line,
+        column: match.column,
+        length: match.length,
+        nonce: Date.now() + Math.random()
+      }
+    })
+  },
+
+  clearJump(nonce) {
+    if (get().pendingJump?.nonce === nonce) set({ pendingJump: null })
   },
 
   clearError() {

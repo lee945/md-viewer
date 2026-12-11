@@ -10,6 +10,7 @@ import type {
   IpcResult,
   ReadingSettings,
   SaveMeta,
+  SearchResult,
   ViewMode
 } from '../shared/types'
 import type { ThemePreset } from '../shared/themes'
@@ -55,6 +56,8 @@ const api: DesktopAPI = {
     ipcRenderer.send(IPC.openExternal, url)
   },
   listDir: (dirPath: string) => ipcRenderer.invoke(IPC.listDir, dirPath) as Promise<IpcResult<DirEntry[]>>,
+  searchWorkspace: (query: string) =>
+    ipcRenderer.invoke(IPC.workspaceSearch, query) as Promise<IpcResult<SearchResult>>,
   onFileChanged: (cb) => subscribe<string>(IPC.fileChanged, cb),
   onDirChanged: (cb) => subscribe<string>(IPC.dirChanged, cb),
   readFileSnapshot: (filePath: string) =>

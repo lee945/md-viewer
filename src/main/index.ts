@@ -18,6 +18,7 @@ import { buildMenu } from './menu'
 import { registerAssetProtocol } from './services/assets'
 import { findMarkdownArg } from './services/argv'
 import { listDirectory } from './services/dir'
+import { searchWorkspace } from './services/search'
 import { readMarkdownFile, writeMarkdownFile } from './services/text'
 import { DirWatchers, FileWatcher, type WatchFactory } from './services/watcher'
 import {
@@ -371,6 +372,20 @@ function registerIpc(): void {
       const entries = await listDirectory(root, dirPath)
       dirWatchers.add(path.resolve(dirPath))
       return { ok: true, data: entries }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.handle(IPC.workspaceSearch, async (event, query: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (typeof query !== 'string' || query.trim().length === 0 || query.length > 200) {
+      return { ok: false, error: '无效的搜索关键词' }
+    }
+    const root = getWorkspaceRoot()
+    if (!root) return { ok: false, error: '尚未打开工作区' }
+    try {
+      return { ok: true, data: await searchWorkspace(root, query) }
     } catch (err) {
       return errorResult(err)
     }
