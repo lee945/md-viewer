@@ -84,6 +84,7 @@ const api: DesktopAPI = {
   onMenuSaveFile: (cb) => subscribe(IPC.menuSaveFile, () => cb()),
   onMenuSetViewMode: (cb) => subscribe<ViewMode>(IPC.menuSetViewMode, cb),
   onMenuSetImageSaveMode: (cb) => subscribe<ImageSaveMode>(IPC.menuSetImageSaveMode, cb),
+  onMenuSetAutoSave: (cb) => subscribe<number>(IPC.menuSetAutoSave, cb),
   confirmDiscard: () =>
     ipcRenderer.invoke(IPC.confirmDiscard) as Promise<'save' | 'discard' | 'cancel'>,
   confirmOverwrite: () => ipcRenderer.invoke(IPC.confirmOverwrite) as Promise<boolean>,

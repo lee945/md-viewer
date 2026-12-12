@@ -29,6 +29,7 @@ export const IPC = {
   setDirty: 'window:set-dirty',
   menuSetViewMode: 'menu:set-view-mode',
   menuSetImageSaveMode: 'menu:set-image-save-mode',
+  menuSetAutoSave: 'menu:set-auto-save',
   confirmDiscard: 'dialog:confirm-discard',
   confirmOverwrite: 'dialog:confirm-overwrite',
   requestSaveAndClose: 'app:request-save-close',

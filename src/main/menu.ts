@@ -25,6 +25,7 @@ interface MenuHandlers {
   setPreset(preset: ThemePreset): void
   setViewMode(mode: ViewMode): void
   setImageSaveMode(mode: ImageSaveMode): void
+  setAutoSave(minutes: number): void
   prefs: PrefsState
 }
 
@@ -40,9 +41,16 @@ const IMAGE_SAVE_OPTIONS: { value: ImageSaveMode; label: string }[] = [
   { value: 'ask', label: '每次询问' }
 ]
 
+const AUTO_SAVE_OPTIONS: { value: number; label: string }[] = [
+  { value: 0, label: '关闭' },
+  { value: 1, label: '每 1 分钟' },
+  { value: 5, label: '每 5 分钟' },
+  { value: 10, label: '每 10 分钟' }
+]
+
 export function buildMenu(handlers: MenuHandlers): void {
   const isDev = Boolean(process.env['ELECTRON_RENDERER_URL'])
-  const { reading, theme, preset, viewMode, imageSaveMode } = handlers.prefs
+  const { reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes } = handlers.prefs
 
   const template: Electron.MenuItemConstructorOptions[] = [
     {
@@ -85,6 +93,15 @@ export function buildMenu(handlers: MenuHandlers): void {
             type: 'radio',
             checked: imageSaveMode === option.value,
             click: () => handlers.setImageSaveMode(option.value)
+          }))
+        },
+        {
+          label: '自动保存',
+          submenu: AUTO_SAVE_OPTIONS.map((option) => ({
+            label: option.label,
+            type: 'radio',
+            checked: autoSaveMinutes === option.value,
+            click: () => handlers.setAutoSave(option.value)
           }))
         }
       ]

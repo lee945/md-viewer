@@ -13,6 +13,7 @@ import EditorPane from './editor/EditorPane'
 import { renderMarkdown } from '@renderer/markdown/render'
 import { buildStandaloneHtml, inlineExportImages, inlineKatexCss, renderMermaidForExport } from './export/exportDoc'
 import { FONT_STACKS } from '@shared/reading'
+import { shouldAutoSave } from './editor/autosave'
 import { paletteToVars, THEMES } from '@shared/themes'
 
 export default function App() {
@@ -22,6 +23,7 @@ export default function App() {
   const preset = useAppStore((s) => s.preset)
   const viewMode = useAppStore((s) => s.viewMode)
   const imageSaveMode = useAppStore((s) => s.imageSaveMode)
+  const autoSaveMinutes = useAppStore((s) => s.autoSaveMinutes)
   const dirty = useAppStore((s) => s.dirty)
   const error = useAppStore((s) => s.error)
   const clearError = useAppStore((s) => s.clearError)
@@ -29,6 +31,7 @@ export default function App() {
   const openPath = useAppStore((s) => s.openPath)
   const openWorkspaceDialog = useAppStore((s) => s.openWorkspaceDialog)
   const reloadFromDisk = useAppStore((s) => s.reloadFromDisk)
+  const adoptDiskMtime = useAppStore((s) => s.adoptDiskMtime)
   const bootstrap = useAppStore((s) => s.bootstrap)
   const reading = useReadingStore((s) => s.settings)
   const [external, setExternal] = useState<{ path: string; deleted: boolean } | null>(null)
@@ -46,6 +49,36 @@ export default function App() {
     const content = doc ?? editorViewRef.current?.state.doc.toString() ?? state.file.content
     return state.save(content)
   }, [])
+
+  /** 自动保存用：静默保存，冲突时不弹对话框 */
+  const autoSaveNow = useCallback(async () => {
+    const state = useAppStore.getState()
+    if (!state.file) return false
+    const content = editorViewRef.current?.state.doc.toString() ?? state.file.content
+    return state.save(content, { silent: true })
+  }, [])
+
+  // 自动保存：定时静默保存；文件被外部改动或正在保存时跳过，把决定权留给用户
+  const externalRef = useRef(external)
+  externalRef.current = external
+  useEffect(() => {
+    if (autoSaveMinutes <= 0) return
+    const timer = window.setInterval(() => {
+      const state = useAppStore.getState()
+      if (
+        !shouldAutoSave({
+          dirty: state.dirty,
+          saving: state.saving,
+          hasFile: state.file !== null,
+          externalChanged: externalRef.current !== null
+        })
+      ) {
+        return
+      }
+      void autoSaveNow()
+    }, autoSaveMinutes * 60_000)
+    return () => window.clearInterval(timer)
+  }, [autoSaveMinutes, autoSaveNow])
 
   const exportAs = useCallback(async (format: 'html' | 'pdf') => {
     const state = useAppStore.getState()
@@ -110,8 +143,8 @@ export default function App() {
   }, [theme, preset])
 
   useEffect(() => {
-    window.api.syncPrefs({ reading, theme, preset, viewMode, imageSaveMode })
-  }, [reading, theme, preset, viewMode, imageSaveMode])
+    window.api.syncPrefs({ reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes })
+  }, [reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes])
 
   useEffect(() => {
     window.api.setDirty(dirty)
@@ -141,6 +174,9 @@ export default function App() {
     const offImageSave = window.api.onMenuSetImageSaveMode((mode) => {
       useAppStore.getState().setImageSaveMode(mode)
     })
+    const offAutoSave = window.api.onMenuSetAutoSave((minutes) => {
+      useAppStore.getState().setAutoSaveMinutes(minutes)
+    })
     const offSaveClose = window.api.onRequestSaveAndClose(() => {
       void saveNow().then((ok) => {
         if (ok) window.api.closeConfirmed()
@@ -153,6 +189,7 @@ export default function App() {
       offSave()
       offMode()
       offImageSave()
+      offAutoSave()
       offSaveClose()
     }
   }, [saveNow])
@@ -171,8 +208,9 @@ export default function App() {
   }, [exportAs])
 
   useEffect(() => {
+    // 只在换文件时清掉外部修改提示：输入会替换 file 对象，用对象当依赖会把提示误清
     setExternal(null)
-  }, [file])
+  }, [file?.path])
 
   useEffect(() => {
     const off = window.api.onFileChanged((path) => {
@@ -296,7 +334,14 @@ export default function App() {
               {dirty ? '重新加载（丢弃本地）' : '重新加载'}
             </button>
           )}
-          <button type="button" onClick={() => setExternal(null)}>
+          <button
+            type="button"
+            onClick={() => {
+              setExternal(null)
+              // 保留本地=接受磁盘现状，同步 mtime 后下次保存不再假装冲突
+              if (dirty && !external.deleted) void adoptDiskMtime()
+            }}
+          >
             {dirty && !external.deleted ? '保留本地' : '忽略'}
           </button>
         </div>

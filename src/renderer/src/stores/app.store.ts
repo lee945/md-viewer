@@ -10,6 +10,7 @@ import type {
   ViewMode
 } from '@shared/types'
 import { isPathInside } from '@shared/paths'
+import { normalizeAutoSaveMinutes } from '@renderer/editor/autosave'
 import { normalizePreset, type ThemePreset } from '@shared/themes'
 import {
   loadLastFile,
@@ -53,6 +54,8 @@ interface AppState {
   preset: ThemePreset
   viewMode: ViewMode
   imageSaveMode: ImageSaveMode
+  /** 自动保存间隔（分钟），0 = 关闭 */
+  autoSaveMinutes: number
   dirty: boolean
   savedContent: string | null
   saving: boolean
@@ -82,9 +85,13 @@ interface AppState {
   setPreset(preset: ThemePreset): void
   setViewMode(mode: ViewMode): void
   setImageSaveMode(mode: ImageSaveMode): void
+  setAutoSaveMinutes(minutes: number): void
   setContent(content: string): void
-  save(content: string): Promise<boolean>
+  /** silent：后台保存（自动保存），遇到外部修改冲突时不弹对话框 */
+  save(content: string, options?: { silent?: boolean }): Promise<boolean>
   reloadFromDisk(): Promise<void>
+  /** 保留本地内容时同步磁盘 mtime（接受当前外部版本，下次保存直接覆盖） */
+  adoptDiskMtime(): Promise<void>
   /** 当前文档被删除/移动后清空编辑器区 */
   closeFile(): void
   setError(message: string): void
@@ -181,6 +188,12 @@ function initialImageSaveMode(): ImageSaveMode {
   return 'doc'
 }
 
+const AUTO_SAVE_KEY = 'mdv.autosave'
+
+function initialAutoSaveMinutes(): number {
+  return normalizeAutoSaveMinutes(localStorage.getItem(AUTO_SAVE_KEY))
+}
+
 function applyFile(get: GetState, set: SetState, data: FileOpenResult): void {
   const recentFiles = pushRecent(get().recentFiles, { path: data.file.path, time: Date.now() })
   saveRecentFiles(recentFiles)
@@ -248,6 +261,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   preset: initialPreset(),
   viewMode: initialViewMode(),
   imageSaveMode: initialImageSaveMode(),
+  autoSaveMinutes: initialAutoSaveMinutes(),
   dirty: false,
   savedContent: null,
   saving: false,
@@ -454,6 +468,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ imageSaveMode: mode })
   },
 
+  setAutoSaveMinutes(minutes) {
+    const value = normalizeAutoSaveMinutes(minutes)
+    localStorage.setItem(AUTO_SAVE_KEY, String(value))
+    set({ autoSaveMinutes: value })
+  },
+
   setContent(content) {
     const { file, savedContent } = get()
     if (!file) return
@@ -461,7 +481,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ file: { ...file, content }, dirty })
   },
 
-  async save(content) {
+  async save(content, options) {
     const state = get()
     const file = state.file
     if (!file || state.saving) return false
@@ -469,6 +489,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const meta = { encoding: file.encoding, hasBOM: file.hasBOM, lineEnding: file.lineEnding }
     let result = await window.api.saveFile(file.path, content, meta, file.mtime)
     if (!result.ok && result.code === 'ECONFLICT') {
+      // 自动保存等后台场景不做交互：跳过本次保存，把冲突交给用户处理
+      if (options?.silent) {
+        set({ saving: false, error: '文件已在外部修改，自动保存已跳过' })
+        return false
+      }
       const overwrite = await window.api.confirmOverwrite()
       if (!overwrite) {
         set({ saving: false })
@@ -505,6 +530,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       return
     }
     set({ file: result.data, savedContent: result.data.content, dirty: false })
+  },
+
+  /** 用户选择「保留本地」：接受磁盘当前版本，仅同步 mtime，避免后续保存一直撞冲突 */
+  async adoptDiskMtime() {
+    const file = get().file
+    if (!file) return
+    const result = await window.api.readFileSnapshot(file.path)
+    if (!result.ok) return
+    const current = get().file
+    if (!current || !samePath(current.path, file.path)) return
+    set({ file: { ...current, mtime: result.data.mtime } })
   },
 
   setOutline(outline) {

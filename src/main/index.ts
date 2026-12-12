@@ -62,7 +62,8 @@ let prefs: PrefsState = {
   theme: 'dark',
   preset: 'github',
   viewMode: 'ir',
-  imageSaveMode: 'doc'
+  imageSaveMode: 'doc',
+  autoSaveMinutes: 5
 }
 
 const isDev = Boolean(process.env['ELECTRON_RENDERER_URL'])
@@ -266,6 +267,7 @@ function refreshMenu(): void {
     setPreset: (preset) => mainWindow?.webContents.send(IPC.menuSetPreset, preset),
     setViewMode: (mode) => mainWindow?.webContents.send(IPC.menuSetViewMode, mode),
     setImageSaveMode: (mode) => mainWindow?.webContents.send(IPC.menuSetImageSaveMode, mode),
+    setAutoSave: (minutes) => mainWindow?.webContents.send(IPC.menuSetAutoSave, minutes),
     prefs
   })
 }
@@ -824,12 +826,14 @@ function registerIpc(): void {
       data.viewMode === 'wysiwyg' || data.viewMode === 'split' ? data.viewMode : 'ir'
     const imageSaveMode: ImageSaveMode =
       data.imageSaveMode === 'assets' || data.imageSaveMode === 'ask' ? data.imageSaveMode : 'doc'
+    const autoSaveMinutes = Number(data.autoSaveMinutes)
     prefs = {
       reading: normalizeReading(data.reading),
       theme: data.theme === 'light' ? 'light' : 'dark',
       preset: normalizePreset(data.preset),
       viewMode,
-      imageSaveMode
+      imageSaveMode,
+      autoSaveMinutes: [0, 1, 5, 10].includes(autoSaveMinutes) ? autoSaveMinutes : 5
     }
     refreshMenu()
   })

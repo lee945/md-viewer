@@ -23,6 +23,8 @@ export interface PrefsState {
   preset: ThemePreset
   viewMode: ViewMode
   imageSaveMode: ImageSaveMode
+  /** 自动保存间隔（分钟），0 表示关闭 */
+  autoSaveMinutes: number
 }
 
 /** ir = 即时渲染（当前行显源码）、wysiwyg = 标记恒隐藏、split = 源码+预览分屏 */
@@ -148,6 +150,8 @@ export interface DesktopAPI {
   onMenuSaveFile(cb: () => void): () => void
   onMenuSetViewMode(cb: (mode: ViewMode) => void): () => void
   onMenuSetImageSaveMode(cb: (mode: ImageSaveMode) => void): () => void
+  /** 菜单里切换自动保存间隔（分钟，0 = 关闭） */
+  onMenuSetAutoSave(cb: (minutes: number) => void): () => void
   confirmDiscard(): Promise<'save' | 'discard' | 'cancel'>
   confirmOverwrite(): Promise<boolean>
   onRequestSaveAndClose(cb: () => void): () => void
