@@ -5,9 +5,21 @@ import markdownItKatex from '@vscode/markdown-it-katex'
 import alertPlugin from './alerts'
 import { resolveRelative, toAssetUrl } from './paths'
 import { uniqueHeadingId } from './slug'
+import { buildTocHtml, isTocMarker, type TocHeading } from './toc'
 
 export interface MarkdownEnv {
   docPath: string
+}
+
+/** 行内 token 的纯文本（保留文字与行内代码，去掉强调/链接等标记） */
+function inlineText(token: { children?: { type: string; content: string }[] | null }): string {
+  const children = token.children ?? []
+  let out = ''
+  for (const child of children) {
+    if (child.type === 'text' || child.type === 'code_inline') out += child.content
+    else if (child.type === 'softbreak' || child.type === 'hardbreak') out += ' '
+  }
+  return out.replace(/\s+/g, ' ').trim()
 }
 
 const LINE_ATTR_TYPES = new Set([
@@ -51,6 +63,47 @@ export function createParser(): InstanceType<typeof MarkdownIt> {
       if (!token.map || !LINE_ATTR_TYPES.has(token.type)) continue
       token.attrSet('data-line-start', String(token.map[0] + 1))
       token.attrSet('data-line-end', String(token.map[1] + 1))
+    }
+  })
+
+  // 文内目录：把内容为 [toc] 的段落替换成按标题层级生成的嵌套列表。
+  // 必须放在 heading-ids 与 inline 之后，这样标题 id 与去掉标记的标题文本都已就绪
+  md.core.ruler.push('toc', (state) => {
+    const tokens = state.tokens
+    const headings: TocHeading[] = []
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i]
+      const match = /^h([1-6])$/.exec(token.tag)
+      if (token.type !== 'heading_open' || !match) continue
+      const inline = tokens[i + 1]
+      if (!inline || inline.type !== 'inline') continue
+      const id = token.attrGet('id')
+      if (!id) continue
+      headings.push({
+        level: Number(match[1]),
+        text: inlineText(inline),
+        id: String(id)
+      })
+    }
+    if (headings.length === 0) return
+
+    const targets: number[] = []
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i].type !== 'paragraph_open') continue
+      const inline = tokens[i + 1]
+      if (!inline || inline.type !== 'inline') continue
+      if (!isTocMarker(inline.content)) continue
+      targets.push(i)
+    }
+
+    // 从后往前替换，避免下标错位
+    for (const start of targets.reverse()) {
+      const html = buildTocHtml(headings)
+      if (!html) continue
+      const token = new state.Token('html_block', '', 0)
+      token.block = true
+      token.content = `${html}\n`
+      tokens.splice(start, 3, token)
     }
   })
 

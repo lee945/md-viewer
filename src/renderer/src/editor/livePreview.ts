@@ -16,6 +16,8 @@ import { ensureLanguages, highlightCode, isLanguageLoaded } from '@renderer/mark
 import { sanitizeHtml } from '@renderer/markdown/sanitize'
 import { resolveRelative, toAssetUrl } from '@renderer/markdown/paths'
 import { COMMON_LANGUAGES } from '@renderer/markdown/languages'
+import { buildTocHtml, isTocMarker, stripHeadingMarks, type TocHeading } from '@renderer/markdown/toc'
+import { uniqueHeadingId } from '@renderer/markdown/slug'
 import {
   applyTableEdit,
   parseTableSource,
@@ -167,6 +169,69 @@ class FootnoteRefWidget extends WidgetType {
     sup.className = 'cm-md-fn-ref'
     sup.textContent = `[${this.index}]`
     return sup
+  }
+}
+
+/** 全文档标题：id 与侧栏大纲、markdown-it 的 heading-ids 规则保持一致 */
+function headingsOf(state: EditorState): TocHeadingEntry[] {
+  const doc = state.doc
+  const tree = ensureSyntaxTree(state, doc.length, 150) ?? syntaxTree(state)
+  const used = new Map<string, number>()
+  const list: TocHeadingEntry[] = []
+  tree.iterate({
+    enter: (node) => {
+      const match = /^(?:ATXHeading|SetextHeading)([1-6])$/.exec(node.name)
+      if (!match) return
+      const text = stripHeadingMarks(doc.lineAt(node.from).text)
+      if (!text) return
+      list.push({
+        level: Number(match[1]),
+        text,
+        id: uniqueHeadingId(used, text),
+        from: doc.lineAt(node.from).from
+      })
+    }
+  })
+  return list
+}
+
+interface TocHeadingEntry extends TocHeading {
+  from: number
+}
+
+/** 文内目录：整段替换成标题列表，点条目跳到对应标题 */
+class TocWidget extends WidgetType {
+  constructor(
+    private readonly html: string,
+    private readonly from: number,
+    private readonly entries: TocHeadingEntry[]
+  ) {
+    super()
+  }
+  eq(other: TocWidget): boolean {
+    return other.html === this.html && other.from === this.from
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div')
+    wrap.className = 'cm-md-block cm-md-rendered markdown-body cm-md-toc'
+    wrap.innerHTML = this.html
+    wrap.addEventListener('click', (event) => {
+      const anchor = (event.target as HTMLElement).closest('a')
+      if (!anchor) return
+      event.preventDefault()
+      const href = anchor.getAttribute('href') ?? ''
+      const id = href.startsWith('#') ? href.slice(1) : ''
+      const entry = this.entries.find((item) => item.id === id)
+      if (!entry) return
+      view.dispatch({
+        selection: { anchor: entry.from },
+        effects: EditorView.scrollIntoView(entry.from, { y: 'start' })
+      })
+      view.focus()
+    })
+    // 点目录条目跳标题（链接不拦截）；点空白处回到源码态编辑
+    revealOnMousedown(wrap, view, Math.min(this.from + 1, view.state.doc.length), true)
+    return wrap
   }
 }
 
@@ -1624,6 +1689,17 @@ function buildRenderedBlocks(
           const blockFrom = doc.lineAt(node.from).from
           addBlock(blockFrom, doc.lineAt(node.to).to, new BlockMathWidget(math[1], blockFrom))
           return false
+        }
+        // 文内目录：整段 [toc] 换成标题列表，点击条目跳到对应标题
+        if (isTocMarker(source)) {
+          const from = doc.lineAt(node.from).from
+          const to = doc.lineAt(node.to).to
+          const entries = headingsOf(state)
+          const html = buildTocHtml(entries)
+          if (html) {
+            addBlock(from, to, new TocWidget(html, from, entries))
+            return false
+          }
         }
       }
       if (name === 'FencedCode' || name === 'CodeBlock' || name === 'IndentedCode') {
