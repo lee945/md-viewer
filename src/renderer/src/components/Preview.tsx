@@ -6,6 +6,7 @@ import { renderMermaidBlocks } from '@renderer/markdown/mermaid'
 import { resolveRelative } from '@renderer/markdown/paths'
 import { loadScrollPosition, saveScrollPosition } from '@renderer/stores/persist'
 import { useAppStore } from '@renderer/stores/app.store'
+import { useReadingStore } from '@renderer/stores/reading.store'
 import { useScrollSync } from '@renderer/editor/useScrollSync'
 
 const SAVE_DELAY = 300
@@ -73,6 +74,7 @@ export default function Preview({ getEditorView }: Props) {
   const file = useAppStore((s) => s.file)
   const theme = useAppStore((s) => s.theme)
   const preset = useAppStore((s) => s.preset)
+  const lineNumbers = useReadingStore((s) => s.settings.codeLineNumbers)
   const viewMode = useAppStore((s) => s.viewMode)
   const openPath = useAppStore((s) => s.openPath)
   const setOutline = useAppStore((s) => s.setOutline)
@@ -300,7 +302,7 @@ export default function Preview({ getEditorView }: Props) {
         <div className="progress-fill" ref={progressRef} />
       </div>
       <article
-        className="markdown-body"
+        className={`markdown-body${lineNumbers ? ' code-lines' : ''}`}
         ref={articleRef}
         dangerouslySetInnerHTML={{ __html: html }}
       />

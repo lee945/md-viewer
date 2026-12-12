@@ -111,6 +111,8 @@ export function buildStandaloneHtml(options: {
   whitePage?: boolean
   /** 额外样式（如内联字体的 KaTeX 样式） */
   extraCss?: string
+  /** 代码块显示行号（与预览一致） */
+  codeLineNumbers?: boolean
 }): string {
   const vars = paletteToVars(THEMES[options.preset].scheme[options.scheme])
   const rootVars = Object.entries(vars)
@@ -150,7 +152,7 @@ html, body, .markdown-body { background: #ffffff; }`
 </style>
 </head>
 <body>
-<article class="markdown-body">${options.bodyHtml}</article>
+<article class="markdown-body${options.codeLineNumbers ? ' code-lines' : ''}">${options.bodyHtml}</article>
 </body>
 </html>`
 }

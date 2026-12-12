@@ -50,6 +50,37 @@ describe('renderMarkdown', () => {
     expect(html).toMatch(/<pre[^>]*><code/)
     expect(html).toContain('hello')
   })
+
+  it('未高亮的代码块逐行包裹 .line（供行号计数）', async () => {
+    const html = await renderMarkdown('```\n第一行\n第二行\n```', {
+      docPath: DOC,
+      preset: 'github',
+      scheme: 'light'
+    })
+    expect(html).toContain('<span class="line">第一行</span>')
+    expect(html).toContain('<span class="line">第二行</span>')
+    expect(html).not.toContain('shiki')
+  })
+
+  it('高亮输出保留 Shiki 结构（自带 .line）', async () => {
+    const html = await renderMarkdown('```js\nconst a = 1\n```', {
+      docPath: DOC,
+      preset: 'github',
+      scheme: 'light'
+    })
+    expect(html).toContain('shiki')
+    expect(html).toContain('class="line"')
+  })
+
+  it('围栏末尾换行不会多渲染一个空行（行号不错位）', async () => {
+    const html = await renderMarkdown('```js\nconst a = 1\nconst b = 2\n```', {
+      docPath: DOC,
+      preset: 'github',
+      scheme: 'light'
+    })
+    const lines = (html.match(/class="line"/g) ?? []).length
+    expect(lines).toBe(2)
+  })
 })
 
 describe('GitHub 风格提示块', () => {

@@ -72,6 +72,19 @@ export function createParser(): InstanceType<typeof MarkdownIt> {
       const start = token.attrGet('data-line-start')
       const end = token.attrGet('data-line-end')
       const html = original(tokens, idx, options, env, self)
+      // 没有语法高亮时（未知语言 / 未指定语言）自己输出逐行包裹的 <code>：
+      // 代码块行号依赖每行一个 .line 元素（Shiki 高亮结果本身已有）
+      if (!/class="[^"]*\bshiki\b/.test(html)) {
+        const lang = (token.info ?? '').trim().split(/\s+/)[0]
+        const langClass = lang ? ` class="language-${md.utils.escapeHtml(lang)}"` : ''
+        const body = token.content
+          .replace(/\n$/, '')
+          .split('\n')
+          .map((line) => `<span class="line">${md.utils.escapeHtml(line)}</span>`)
+          .join('\n')
+        const attrs = start !== null && end !== null ? ` data-line-start="${start}" data-line-end="${end}"` : ''
+        return `<pre${attrs}><code${langClass}>${body}</code></pre>\n`
+      }
       if (start === null || end === null) return html
       return html.replace('<pre', `<pre data-line-start="${start}" data-line-end="${end}"`)
     }

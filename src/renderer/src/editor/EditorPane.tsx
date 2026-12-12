@@ -116,6 +116,7 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
   const scheme = useAppStore((s) => s.theme)
   const focusMode = useReadingStore((s) => s.settings.focusMode)
   const typewriterMode = useReadingStore((s) => s.settings.typewriterMode)
+  const codeLineNumbers = useReadingStore((s) => s.settings.codeLineNumbers)
   const setOutline = useAppStore((s) => s.setOutline)
   const setActiveId = useAppStore((s) => s.setActiveId)
   const pendingJump = useAppStore((s) => s.pendingJump)
@@ -128,7 +129,11 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
       getDocPath: () => pathRef.current,
       getTheme: () => {
         const state = useAppStore.getState()
-        return { preset: state.preset, scheme: state.theme }
+        return {
+          preset: state.preset,
+          scheme: state.theme,
+          codeLineNumbers: useReadingStore.getState().settings.codeLineNumbers
+        }
       },
       focusMode: reading.focusMode,
       typewriterMode: reading.typewriterMode
@@ -262,7 +267,7 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
       ]
     })
     view.requestMeasure()
-  }, [viewMode, preset, scheme, focusMode, typewriterMode])
+  }, [viewMode, preset, scheme, focusMode, typewriterMode, codeLineNumbers])
 
   useEffect(() => {
     if (!filePath || viewMode === 'split') return

@@ -104,8 +104,12 @@ export function highlightCode(
   const id = normalizeLang(lang)
   if (!id || !highlighter.getLoadedLanguages().includes(id)) return ''
 
+  // 围栏代码块的 content 末尾总带一个换行；直接交给 Shiki 会多渲染一个空行
+  // （行号模式下行号也会多出一行），这里只去掉末尾那一个
+  const text = code.endsWith('\n') ? code.slice(0, -1) : code
+
   try {
-    return highlighter.codeToHtml(code, {
+    return highlighter.codeToHtml(text, {
       lang: id,
       theme: THEMES[preset].shiki[scheme] as BundledTheme
     })

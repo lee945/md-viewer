@@ -204,6 +204,23 @@
   border: 0;
 }
 
+/* 代码块行号：每行一个 .line 元素（Shiki 高亮结果自带，纯文本代码由 parser 逐行包裹）。
+   用 CSS 计数器画行号，不改文本内容，复制出去仍是代码本身 */
+.code-lines pre code {
+  counter-reset: code-line;
+}
+
+.code-lines pre code .line::before {
+  counter-increment: code-line;
+  content: counter(code-line);
+  display: inline-block;
+  min-width: 2em;
+  margin-right: 1em;
+  text-align: right;
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  user-select: none;
+}
+
 .markdown-body .table-wrap {
   max-width: 100%;
   overflow-x: auto;

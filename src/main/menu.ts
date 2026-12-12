@@ -141,6 +141,13 @@ export function buildMenu(handlers: MenuHandlers): void {
                 checked: reading.contentWidth === option.value,
                 click: () => handlers.setReading({ contentWidth: option.value })
               }))
+            },
+            { type: 'separator' },
+            {
+              label: '代码块行号',
+              type: 'checkbox',
+              checked: reading.codeLineNumbers,
+              click: (item) => handlers.setReading({ codeLineNumbers: item.checked })
             }
           ]
         },

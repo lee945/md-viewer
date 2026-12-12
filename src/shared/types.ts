@@ -13,6 +13,8 @@ export interface ReadingSettings {
   focusMode: boolean
   /** 打字机模式：光标所在行始终停在视口中线 */
   typewriterMode: boolean
+  /** 代码块显示行号（预览、即时渲染、导出统一生效） */
+  codeLineNumbers: boolean
 }
 
 export interface PrefsState {

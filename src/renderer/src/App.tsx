@@ -73,7 +73,8 @@ export default function App() {
         preset: state.preset,
         scheme: exportScheme,
         whitePage: format === 'pdf',
-        extraCss
+        extraCss,
+        codeLineNumbers: useReadingStore.getState().settings.codeLineNumbers
       })
       const base = file.path.replace(/\.[^./\\]+$/, '')
       const target = `${base}.${format}`

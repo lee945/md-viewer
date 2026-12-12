@@ -6,7 +6,8 @@ export const READING_DEFAULTS: ReadingSettings = {
   lineHeight: 1.75,
   contentWidth: 860,
   focusMode: false,
-  typewriterMode: false
+  typewriterMode: false,
+  codeLineNumbers: false
 }
 
 export const FONT_SIZE_OPTIONS = [14, 15, 17, 19] as const
@@ -57,6 +58,7 @@ export function normalizeReading(raw: unknown): ReadingSettings {
     lineHeight: pick(data.lineHeight, LINE_HEIGHT_VALUES, READING_DEFAULTS.lineHeight),
     contentWidth: pick(data.contentWidth, CONTENT_WIDTH_VALUES, READING_DEFAULTS.contentWidth),
     focusMode: pickBoolean(data.focusMode, READING_DEFAULTS.focusMode),
-    typewriterMode: pickBoolean(data.typewriterMode, READING_DEFAULTS.typewriterMode)
+    typewriterMode: pickBoolean(data.typewriterMode, READING_DEFAULTS.typewriterMode),
+    codeLineNumbers: pickBoolean(data.codeLineNumbers, READING_DEFAULTS.codeLineNumbers)
   }
 }

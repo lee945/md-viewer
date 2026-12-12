@@ -31,6 +31,8 @@ export type LiveMode = 'ir' | 'wysiwyg'
 export interface LiveTheme {
   preset: ThemePreset
   scheme: ColorScheme
+  /** 代码块显示行号（阅读设置） */
+  codeLineNumbers?: boolean
 }
 
 class BulletWidget extends WidgetType {
@@ -168,6 +170,15 @@ class FootnoteRefWidget extends WidgetType {
   }
 }
 
+/** 代码文本转义（用于逐行包裹成 .line 元素） */
+function escapeHtmlForCode(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
 function copyButton(getText: () => string): HTMLButtonElement {
   const btn = document.createElement('button')
   btn.type = 'button'
@@ -228,7 +239,9 @@ class CodeBlockWidget extends WidgetType {
     private readonly source: string,
     private readonly rebuild: (code: string) => string,
     /** 围栏代码块可改语言；缩进代码块没有围栏，传 null */
-    private readonly rebuildWithLang: ((code: string, lang: string) => string) | null = null
+    private readonly rebuildWithLang: ((code: string, lang: string) => string) | null = null,
+    /** 显示行号（阅读设置） */
+    private readonly lineNumbers: boolean = false
   ) {
     super()
   }
@@ -240,7 +253,8 @@ class CodeBlockWidget extends WidgetType {
       other.lang === this.lang &&
       other.from === this.from &&
       other.to === this.to &&
-      other.source === this.source
+      other.source === this.source &&
+      other.lineNumbers === this.lineNumbers
     )
   }
   /** 按点击纵坐标估算落在第几行代码，返回切换后应落光标的文档位置 */
@@ -369,12 +383,18 @@ class CodeBlockWidget extends WidgetType {
     this.wrap = wrap
     const inner = document.createElement('div')
     inner.className = 'code-wrap'
+    if (this.lineNumbers) inner.classList.add('code-lines')
     if (this.html) {
       inner.innerHTML = this.html
     } else {
       const pre = document.createElement('pre')
       const code = document.createElement('code')
-      code.textContent = this.code
+      // 纯文本代码逐行包裹，才能和 Shiki 输出一样按 .line 画行号
+      code.innerHTML = this.code
+        .replace(/\n$/, '')
+        .split('\n')
+        .map((line) => `<span class="line">${escapeHtmlForCode(line)}</span>`)
+        .join('\n')
       pre.appendChild(code)
       inner.appendChild(pre)
     }
@@ -1671,7 +1691,8 @@ function buildRenderedBlocks(
               to,
               doc.sliceString(from, to),
               rebuild,
-              rebuildWithLang
+              rebuildWithLang,
+              theme.codeLineNumbers === true
             )
           )
           return false
@@ -1701,7 +1722,9 @@ function buildRenderedBlocks(
             from,
             to,
             doc.sliceString(from, to),
-            rebuild
+            rebuild,
+            null,
+            theme.codeLineNumbers === true
           )
         )
         return false
