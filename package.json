@@ -1,6 +1,6 @@
 {
   "name": "md-viewer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "轻量、本地优先的 Markdown 阅读与编辑工具",
   "main": "./out/main/index.js",
   "author": "lee945",
