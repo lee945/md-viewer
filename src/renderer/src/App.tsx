@@ -5,6 +5,7 @@ import { useReadingStore } from './stores/reading.store'
 import { samePath } from './stores/persist'
 import Sidebar from './components/Sidebar'
 import TabBar from './components/TabBar'
+import StatusBar from './components/StatusBar'
 import Preview from './components/Preview'
 import SplitLayout from './components/SplitLayout'
 import Welcome from './components/Welcome'
@@ -273,6 +274,7 @@ export default function App() {
           <Welcome />
         )}
       </div>
+      <StatusBar />
       {external && (
         <div className="external-banner" role="status">
           <span>

@@ -9,6 +9,10 @@ export interface ReadingSettings {
   fontFamily: FontFamilyKey
   lineHeight: number
   contentWidth: number | null
+  /** 专注模式：非当前段落变暗（即时渲染 / 所见即所得生效） */
+  focusMode: boolean
+  /** 打字机模式：光标所在行始终停在视口中线 */
+  typewriterMode: boolean
 }
 
 export interface PrefsState {

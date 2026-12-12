@@ -1195,3 +1195,109 @@ body[data-dragging='true'] {
   box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
   cursor: default;
 }
+
+/* 底部状态栏：字数统计 + 专注 / 打字机模式开关 */
+.status-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.status-modes {
+  display: flex;
+  gap: 4px;
+}
+
+.status-toggle {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+
+.status-toggle:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.status-toggle.active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text);
+}
+
+.status-toggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.status-count {
+  position: relative;
+}
+
+.status-count-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font-size: 12px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+
+.status-count-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.status-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 60;
+  min-width: 190px;
+  padding: 6px 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.status-row span:last-child {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 专注模式：非当前段落调暗；块组件（表格/代码块/Mermaid 等）在当前块外时同样调暗 */
+.cm-line.cm-md-dim {
+  opacity: 0.35;
+  transition: opacity 0.12s ease;
+}
+
+.cm-content.cm-focus-mode .cm-md-block {
+  opacity: 0.35;
+  transition: opacity 0.12s ease;
+}

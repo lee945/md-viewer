@@ -13,11 +13,16 @@ import { uniqueHeadingId } from '@renderer/markdown/slug'
 import { resolveRelative } from '@renderer/markdown/paths'
 import {
   createEditorState,
+  focusModeCompartment,
+  focusModeFor,
   livePreviewCompartment,
   livePreviewFor,
+  typewriterCompartment,
+  typewriterFor,
   type EditorHandlers,
   type EditorOptions
 } from './setup'
+import { useReadingStore } from '@renderer/stores/reading.store'
 
 const CONTENT_DEBOUNCE_MS = 150
 
@@ -109,19 +114,26 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
   const viewMode = useAppStore((s) => s.viewMode)
   const preset = useAppStore((s) => s.preset)
   const scheme = useAppStore((s) => s.theme)
+  const focusMode = useReadingStore((s) => s.settings.focusMode)
+  const typewriterMode = useReadingStore((s) => s.settings.typewriterMode)
   const setOutline = useAppStore((s) => s.setOutline)
   const setActiveId = useAppStore((s) => s.setActiveId)
   const pendingJump = useAppStore((s) => s.pendingJump)
   const clearJump = useAppStore((s) => s.clearJump)
 
-  const editorOptions = (): EditorOptions => ({
-    viewMode: useAppStore.getState().viewMode,
-    getDocPath: () => pathRef.current,
-    getTheme: () => {
-      const state = useAppStore.getState()
-      return { preset: state.preset, scheme: state.theme }
+  const editorOptions = (): EditorOptions => {
+    const reading = useReadingStore.getState().settings
+    return {
+      viewMode: useAppStore.getState().viewMode,
+      getDocPath: () => pathRef.current,
+      getTheme: () => {
+        const state = useAppStore.getState()
+        return { preset: state.preset, scheme: state.theme }
+      },
+      focusMode: reading.focusMode,
+      typewriterMode: reading.typewriterMode
     }
-  })
+  }
 
   const makeHandlers = (): EditorHandlers => ({
     onChange: (doc) => {
@@ -243,10 +255,14 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
     const view = viewRef.current
     if (!view) return
     view.dispatch({
-      effects: livePreviewCompartment.reconfigure(livePreviewFor(editorOptions()))
+      effects: [
+        livePreviewCompartment.reconfigure(livePreviewFor(editorOptions())),
+        focusModeCompartment.reconfigure(focusModeFor(editorOptions())),
+        typewriterCompartment.reconfigure(typewriterFor(editorOptions()))
+      ]
     })
     view.requestMeasure()
-  }, [viewMode, preset, scheme])
+  }, [viewMode, preset, scheme, focusMode, typewriterMode])
 
   useEffect(() => {
     if (!filePath || viewMode === 'split') return

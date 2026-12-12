@@ -27,6 +27,7 @@ import { tags } from '@lezer/highlight'
 import type { SyntaxNode } from '@lezer/common'
 import type { ViewMode } from '@shared/types'
 import { livePreviewExtension, type LiveTheme } from './livePreview'
+import { focusModeExtension, typewriterExtension } from './focus'
 
 export interface EditorHandlers {
   onChange(doc: string): void
@@ -37,14 +38,30 @@ export interface EditorOptions {
   viewMode: ViewMode
   getDocPath: () => string | null
   getTheme: () => LiveTheme
+  /** 专注模式 / 打字机模式（来自阅读设置） */
+  focusMode?: boolean
+  typewriterMode?: boolean
 }
 
 /** 就地渲染开关随显示模式切换，用 Compartment 热重配 */
 export const livePreviewCompartment = new Compartment()
+/** 专注模式、打字机模式各自一个 Compartment，切换时不重建整个编辑器状态 */
+export const focusModeCompartment = new Compartment()
+export const typewriterCompartment = new Compartment()
 
 export function livePreviewFor(options: EditorOptions): Extension {
   if (options.viewMode === 'split') return []
   return livePreviewExtension(options.viewMode, options.getDocPath, options.getTheme)
+}
+
+/** 分屏预览里编辑器只是源码栏，专注/打字机模式只作用于渲染态编辑器 */
+export function focusModeFor(options: EditorOptions): Extension {
+  if (options.viewMode === 'split' || !options.focusMode) return []
+  return focusModeExtension()
+}
+
+export function typewriterFor(options: EditorOptions): Extension {
+  return options.typewriterMode ? typewriterExtension() : []
 }
 
 const markdownHighlight = HighlightStyle.define([
@@ -201,6 +218,8 @@ export function createEditorState(
         'replaced $ matches': '已替换 $ 处匹配'
       }),
       livePreviewCompartment.of(livePreviewFor(options)),
+      focusModeCompartment.of(focusModeFor(options)),
+      typewriterCompartment.of(typewriterFor(options)),
       editorTheme,
       keymap.of([
         {

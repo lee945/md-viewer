@@ -4,7 +4,9 @@ export const READING_DEFAULTS: ReadingSettings = {
   fontSize: 15,
   fontFamily: 'default',
   lineHeight: 1.75,
-  contentWidth: 860
+  contentWidth: 860,
+  focusMode: false,
+  typewriterMode: false
 }
 
 export const FONT_SIZE_OPTIONS = [14, 15, 17, 19] as const
@@ -42,6 +44,10 @@ function pick<T>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback
 }
 
+function pickBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback
+}
+
 /** 逐字段校验，非法字段单独回退默认值 */
 export function normalizeReading(raw: unknown): ReadingSettings {
   const data = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<ReadingSettings>
@@ -49,6 +55,8 @@ export function normalizeReading(raw: unknown): ReadingSettings {
     fontSize: pick(data.fontSize, FONT_SIZE_OPTIONS, READING_DEFAULTS.fontSize),
     fontFamily: pick(data.fontFamily, FONT_FAMILY_VALUES, READING_DEFAULTS.fontFamily),
     lineHeight: pick(data.lineHeight, LINE_HEIGHT_VALUES, READING_DEFAULTS.lineHeight),
-    contentWidth: pick(data.contentWidth, CONTENT_WIDTH_VALUES, READING_DEFAULTS.contentWidth)
+    contentWidth: pick(data.contentWidth, CONTENT_WIDTH_VALUES, READING_DEFAULTS.contentWidth),
+    focusMode: pickBoolean(data.focusMode, READING_DEFAULTS.focusMode),
+    typewriterMode: pickBoolean(data.typewriterMode, READING_DEFAULTS.typewriterMode)
   }
 }
