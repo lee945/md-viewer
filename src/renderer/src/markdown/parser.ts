@@ -2,6 +2,7 @@ import MarkdownIt from 'markdown-it'
 import taskLists from 'markdown-it-task-lists'
 import footnote from 'markdown-it-footnote'
 import markdownItKatex from '@vscode/markdown-it-katex'
+import alertPlugin from './alerts'
 import { resolveRelative, toAssetUrl } from './paths'
 import { uniqueHeadingId } from './slug'
 
@@ -32,6 +33,8 @@ export function createParser(): InstanceType<typeof MarkdownIt> {
   md.use(footnote)
   // $...$ 行内、$$...$$ 块级数学公式；错误不中断渲染，按红色原文显示
   md.use(markdownItKatex, { throwOnError: false, errorColor: '#cc0000' })
+  // GitHub 风格提示块：> [!NOTE] 等
+  md.use(alertPlugin)
 
   md.core.ruler.push('heading-ids', (state) => {
     const used = new Map<string, number>()

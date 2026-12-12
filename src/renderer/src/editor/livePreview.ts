@@ -1263,6 +1263,20 @@ function buildRenderedBlocks(
   tree.iterate({
     enter: (node) => {
       const name = node.name
+      if (name === 'Blockquote') {
+        // GitHub 风格提示块（> [!NOTE] …）：整块换成渲染结果，点击回到源码
+        const firstLine = doc.lineAt(node.from).text
+        if (/^[ \t]*>[ \t]*\[![A-Za-z]+\]/.test(firstLine)) {
+          const from = doc.lineAt(node.from).from
+          const to = doc.lineAt(node.to).to
+          const html = renderFragment(doc.sliceString(from, to), docPath)
+          if (html.replace(/\s+/g, '')) {
+            addBlock(from, to, new RenderedHtmlWidget(html, Math.min(from + 1, to), true))
+            return false
+          }
+        }
+        return
+      }
       if (name === 'Paragraph') {
         const source = doc.sliceString(node.from, node.to)
         const math = /^\s*\$\$([\s\S]+?)\$\$\s*$/.exec(source)

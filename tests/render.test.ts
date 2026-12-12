@@ -52,6 +52,58 @@ describe('renderMarkdown', () => {
   })
 })
 
+describe('GitHub 风格提示块', () => {
+  it('把 > [!NOTE] 渲染为带类型的提示块', async () => {
+    const html = await renderMarkdown('> [!NOTE]\n> 正文内容', {
+      docPath: DOC,
+      preset: 'github',
+      scheme: 'light'
+    })
+    expect(html).toContain('markdown-alert markdown-alert-note')
+    expect(html).toContain('markdown-alert-title')
+    expect(html).toContain('注意')
+    expect(html).toContain('正文内容')
+    expect(html).not.toContain('[!NOTE]')
+  })
+
+  it('支持自定义标题与行内语法', async () => {
+    const html = await renderMarkdown('> [!WARNING] 请 **注意** 备份\n> 内容', {
+      docPath: DOC,
+      preset: 'github',
+      scheme: 'light'
+    })
+    expect(html).toContain('markdown-alert-warning')
+    expect(html).toContain('<strong>注意</strong>')
+    expect(html).not.toContain('警告')
+  })
+
+  it('五种类型都识别，未知类型保持引用块', async () => {
+    for (const kind of ['note', 'tip', 'important', 'warning', 'caution']) {
+      const html = await renderMarkdown(`> [!${kind.toUpperCase()}]\n> x`, {
+        docPath: DOC,
+        preset: 'github',
+        scheme: 'light'
+      })
+      expect(html).toContain(`markdown-alert-${kind}`)
+    }
+    const html = await renderMarkdown('> [!UNKNOWN]\n> x', {
+      docPath: DOC,
+      preset: 'github',
+      scheme: 'light'
+    })
+    expect(html).toContain('<blockquote')
+    expect(html).toContain('[!UNKNOWN]')
+  })
+
+  it('普通引用块不受影响', async () => {
+    const html = await renderMarkdown('> 只是引用', { docPath: DOC, preset: 'github', scheme: 'light' })
+    expect(html).toContain('<blockquote')
+    expect(html).toContain('<p')
+    expect(html).toContain('只是引用')
+    expect(html).not.toContain('markdown-alert')
+  })
+})
+
 describe('路径解析', () => {
   it('解析相对路径', () => {
     expect(resolveRelative(DOC, './assets/a.png')).toBe('C:\\docs\\assets\\a.png')

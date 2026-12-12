@@ -912,6 +912,8 @@ body[data-dragging='true'] {
   padding: 0 12px;
   font-size: inherit;
   line-height: inherit;
+  /* 编辑器容器是 pre-wrap：渲染块里的换行/缩进会变成空行，这里恢复排版语义 */
+  white-space: normal;
 }
 .cm-md-rendered.markdown-body pre {
   margin: 0 0 0.5em;

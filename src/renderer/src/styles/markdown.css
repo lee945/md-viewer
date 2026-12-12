@@ -77,6 +77,65 @@
   border-left: 4px solid var(--border);
 }
 
+/* GitHub 风格提示块：> [!NOTE] 等，颜色与标签随类型变化 */
+.markdown-body .markdown-alert {
+  --alert-color: var(--accent);
+  padding: 8px 16px;
+  margin: 0 0 1em;
+  border-left: 4px solid var(--alert-color);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--alert-color) 9%, transparent);
+}
+
+.markdown-body .markdown-alert > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body .markdown-alert > p {
+  margin-bottom: 0.6em;
+}
+
+.markdown-body .markdown-alert .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 600;
+  color: var(--alert-color);
+}
+
+.markdown-body .markdown-alert .markdown-alert-title::before {
+  content: '';
+  flex: none;
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--alert-color);
+}
+
+.markdown-body .markdown-alert .markdown-alert-title :first-child {
+  margin-top: 0;
+}
+
+.markdown-body .markdown-alert-note {
+  --alert-color: #4493f8;
+}
+
+.markdown-body .markdown-alert-tip {
+  --alert-color: #3fb950;
+}
+
+.markdown-body .markdown-alert-important {
+  --alert-color: #ab7df8;
+}
+
+.markdown-body .markdown-alert-warning {
+  --alert-color: #d29922;
+}
+
+.markdown-body .markdown-alert-caution {
+  --alert-color: #f85149;
+}
+
 .markdown-body a {
   color: var(--accent);
   text-decoration: none;
