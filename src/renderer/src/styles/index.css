@@ -797,6 +797,44 @@ body[data-dragging='true'] {
 .cm-md-image-block { display: flex; justify-content: center; padding: 4px 0 12px; }
 .cm-md-image-block img { max-width: 100%; border-radius: 4px; }
 
+/* 数学公式与 Mermaid 图表 */
+.cm-md-math {
+  padding: 0 1px;
+}
+.cm-md-math-display {
+  display: inline-block;
+  margin: 4px 0;
+}
+.cm-md-math-block {
+  padding: 8px 0;
+  text-align: center;
+}
+.cm-md-math-block .katex-display {
+  margin: 0;
+}
+.cm-md-mermaid {
+  padding: 6px 0;
+}
+.cm-md-mermaid .mermaid-svg {
+  display: flex;
+  justify-content: center;
+}
+.cm-md-mermaid .mermaid-svg svg,
+.mermaid-block svg {
+  max-width: 100%;
+  height: auto;
+}
+.mermaid-block {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0;
+  color: var(--text-muted);
+}
+.mermaid-error {
+  color: var(--danger);
+  font-size: 0.9em;
+}
+
 /* 就地渲染的块级呈现：代码块/表格/HTML 块/脚注定义整块替换为渲染结果 */
 /* 表格整表为编辑宿主：单元格内直接输入；不画聚焦框，靠光标指示位置（Typora 式） */
 .cm-md-table table[contenteditable] {

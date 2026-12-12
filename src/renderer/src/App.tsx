@@ -10,7 +10,7 @@ import SplitLayout from './components/SplitLayout'
 import Welcome from './components/Welcome'
 import EditorPane from './editor/EditorPane'
 import { renderMarkdown } from '@renderer/markdown/render'
-import { buildStandaloneHtml, inlineExportImages } from './export/exportDoc'
+import { buildStandaloneHtml, inlineExportImages, inlineKatexCss, renderMermaidForExport } from './export/exportDoc'
 import { FONT_STACKS } from '@shared/reading'
 import { paletteToVars, THEMES } from '@shared/themes'
 
@@ -63,13 +63,16 @@ export default function App() {
         scheme: exportScheme
       })
       const inlined = await inlineExportImages(body)
+      const withMermaid = await renderMermaidForExport(inlined, exportScheme)
+      const extraCss = await inlineKatexCss()
       const title = file.path.split(/[\\/]/).pop() ?? 'document'
       const html = buildStandaloneHtml({
-        bodyHtml: inlined,
+        bodyHtml: withMermaid,
         title,
         preset: state.preset,
         scheme: exportScheme,
-        whitePage: format === 'pdf'
+        whitePage: format === 'pdf',
+        extraCss
       })
       const base = file.path.replace(/\.[^./\\]+$/, '')
       const target = `${base}.${format}`

@@ -1,6 +1,7 @@
 import MarkdownIt from 'markdown-it'
 import taskLists from 'markdown-it-task-lists'
 import footnote from 'markdown-it-footnote'
+import markdownItKatex from '@vscode/markdown-it-katex'
 import { resolveRelative, toAssetUrl } from './paths'
 import { uniqueHeadingId } from './slug'
 
@@ -29,6 +30,8 @@ export function createParser(): InstanceType<typeof MarkdownIt> {
 
   md.use(taskLists, { enabled: true, label: true })
   md.use(footnote)
+  // $...$ 行内、$$...$$ 块级数学公式；错误不中断渲染，按红色原文显示
+  md.use(markdownItKatex, { throwOnError: false, errorColor: '#cc0000' })
 
   md.core.ruler.push('heading-ids', (state) => {
     const used = new Map<string, number>()
@@ -53,8 +56,18 @@ export function createParser(): InstanceType<typeof MarkdownIt> {
     const original = md.renderer.rules[rule]
     if (!original) continue
     md.renderer.rules[rule] = (tokens, idx, options, env, self) => {
-      const start = tokens[idx].attrGet('data-line-start')
-      const end = tokens[idx].attrGet('data-line-end')
+      const token = tokens[idx]
+      if (rule === 'fence') {
+        const lang = (token.info ?? '').trim().split(/\s+/)[0].toLowerCase()
+        if (lang === 'mermaid') {
+          // 图表先占位，由预览/即时渲染异步渲染成 SVG（导出时也会替换）
+          const start = token.attrGet('data-line-start') ?? ''
+          const end = token.attrGet('data-line-end') ?? ''
+          return `<div class="mermaid-block" data-mermaid="${encodeURIComponent(token.content)}" data-line-start="${start}" data-line-end="${end}"></div>\n`
+        }
+      }
+      const start = token.attrGet('data-line-start')
+      const end = token.attrGet('data-line-end')
       const html = original(tokens, idx, options, env, self)
       if (start === null || end === null) return html
       return html.replace('<pre', `<pre data-line-start="${start}" data-line-end="${end}"`)

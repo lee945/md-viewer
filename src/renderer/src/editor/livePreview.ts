@@ -15,6 +15,8 @@ import { md } from '@renderer/markdown/parser'
 import { ensureLanguages, highlightCode } from '@renderer/markdown/highlighter'
 import { sanitizeHtml } from '@renderer/markdown/sanitize'
 import { resolveRelative, toAssetUrl } from '@renderer/markdown/paths'
+import katex from 'katex'
+import { renderMermaidSvg, mermaidErrorMessage } from '@renderer/markdown/mermaid'
 
 export type LiveMode = 'ir' | 'wysiwyg'
 
@@ -343,6 +345,118 @@ class CodeBlockWidget extends WidgetType {
 }
 
 /** 表格 / HTML 块 / 脚注定义：直接复用 markdown-it 的渲染结果与 .markdown-body 样式 */
+/** Mermaid 图表：异步渲染为 SVG；点击回到源码态编辑 */
+class MermaidWidget extends WidgetType {
+  constructor(
+    private readonly code: string,
+    private readonly from: number,
+    private readonly scheme: ColorScheme
+  ) {
+    super()
+  }
+  eq(other: MermaidWidget): boolean {
+    return other.code === this.code && other.from === this.from && other.scheme === this.scheme
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div')
+    wrap.className = 'cm-md-block cm-md-rendered cm-md-mermaid'
+    const host = document.createElement('div')
+    host.className = 'mermaid-svg'
+    host.textContent = '图表渲染中…'
+    wrap.appendChild(host)
+    renderMermaidSvg(this.code, this.scheme)
+      .then((svg) => {
+        host.innerHTML = svg
+        if (view.dom.isConnected) view.requestMeasure()
+      })
+      .catch((error) => {
+        host.textContent = `Mermaid 渲染失败：${mermaidErrorMessage(error)}（点击查看源码）`
+        if (view.dom.isConnected) view.requestMeasure()
+      })
+    wrap.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      view.dispatch({ selection: { anchor: this.from }, scrollIntoView: true })
+      view.focus()
+    })
+    return wrap
+  }
+}
+
+/** 块级数学公式：整段替换为居中显示的公式，点击回到源码 */
+class BlockMathWidget extends WidgetType {
+  constructor(
+    private readonly tex: string,
+    private readonly from: number
+  ) {
+    super()
+  }
+  eq(other: BlockMathWidget): boolean {
+    return other.tex === this.tex && other.from === this.from
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div')
+    wrap.className = 'cm-md-block cm-md-rendered cm-md-math-block'
+    const inner = document.createElement('div')
+    try {
+      inner.innerHTML = katex.renderToString(this.tex, {
+        displayMode: true,
+        throwOnError: false
+      })
+    } catch {
+      inner.textContent = `$$${this.tex}$$`
+    }
+    wrap.appendChild(inner)
+    wrap.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      view.dispatch({ selection: { anchor: this.from }, scrollIntoView: true })
+      view.focus()
+    })
+    return wrap
+  }
+}
+
+/** 行内/块级数学公式；点击（选区覆盖）时由插件撤掉替换，露出源码 */
+class MathWidget extends WidgetType {
+  constructor(
+    private readonly tex: string,
+    private readonly display: boolean,
+    private readonly from: number,
+    private readonly to: number
+  ) {
+    super()
+  }
+  eq(other: MathWidget): boolean {
+    return (
+      other.tex === this.tex &&
+      other.display === this.display &&
+      other.from === this.from &&
+      other.to === this.to
+    )
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const span = document.createElement('span')
+    span.className = this.display ? 'cm-md-math cm-md-math-display' : 'cm-md-math'
+    try {
+      span.innerHTML = katex.renderToString(this.tex, {
+        displayMode: this.display,
+        throwOnError: false
+      })
+    } catch {
+      span.textContent = this.display ? `$$${this.tex}$$` : `$${this.tex}$`
+    }
+    span.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      view.dispatch({ selection: { anchor: this.from, head: this.to } })
+      view.focus()
+    })
+    return span
+  }
+}
+
+
 class RenderedHtmlWidget extends WidgetType {
   constructor(
     private readonly html: string,
@@ -1149,6 +1263,15 @@ function buildRenderedBlocks(
   tree.iterate({
     enter: (node) => {
       const name = node.name
+      if (name === 'Paragraph') {
+        const source = doc.sliceString(node.from, node.to)
+        const math = /^\s*\$\$([\s\S]+?)\$\$\s*$/.exec(source)
+        if (math) {
+          const blockFrom = doc.lineAt(node.from).from
+          addBlock(blockFrom, doc.lineAt(node.to).to, new BlockMathWidget(math[1], blockFrom))
+          return false
+        }
+      }
       if (name === 'FencedCode' || name === 'CodeBlock' || name === 'IndentedCode') {
         const from = doc.lineAt(node.from).from
         const to = doc.lineAt(node.to).to
@@ -1189,6 +1312,10 @@ function buildRenderedBlocks(
               ...next.split('\n').map((line) => linePrefix + line),
               ...(closeText !== null ? [closeText] : [])
             ].join('\n')
+          if (lang.toLowerCase() === 'mermaid') {
+            addBlock(from, to, new MermaidWidget(code, from, getTheme().scheme))
+            return false
+          }
           addBlock(
             from,
             to,
@@ -1291,6 +1418,69 @@ function renderedBlocksField(mode: LiveMode, getDocPath: () => string | null, ge
 }
 
 /** 就地渲染：ir 模式当前行显示源码标记，wysiwyg 模式标记恒隐藏 */
+const MATH_BLOCK_RE = /\$\$([^$]+?)\$\$/g
+const MATH_INLINE_RE = /(?<![\\$])\$(?!\$)([^\n$]+?)\$(?!\$)/g
+const NON_MATH_NODE = /Code|HTMLBlock/
+
+function buildMathDecorations(view: EditorView): DecorationSet {
+  const ranges: Range<Decoration>[] = []
+  const state = view.state
+  const tree = syntaxTree(state)
+  const selection = state.selection.ranges
+  const intersects = (from: number, to: number): boolean =>
+    selection.some((range) => range.to > from && range.from < to)
+  const inCode = (pos: number): boolean => {
+    let node: SyntaxNode | null = tree.resolveInner(pos, 1)
+    while (node) {
+      if (NON_MATH_NODE.test(node.name)) return true
+      node = node.parent
+    }
+    return false
+  }
+  const scan = (from: number, to: number): void => {
+    const text = state.doc.sliceString(from, to)
+    for (const match of text.matchAll(MATH_BLOCK_RE)) {
+      const start = from + (match.index ?? 0)
+      const end = start + match[0].length
+      // 跨行的块级公式由 StateField 的块装饰处理，插件里禁止跨行替换
+      if (match[0].includes('\n')) continue
+      if (inCode(start) || intersects(start, end)) continue
+      ranges.push(
+        Decoration.replace({ widget: new MathWidget(match[1], true, start, end) }).range(start, end)
+      )
+    }
+    for (const match of text.matchAll(MATH_INLINE_RE)) {
+      const start = from + (match.index ?? 0)
+      const end = start + match[0].length
+      const tex = match[1]
+      if (!tex.trim() || inCode(start) || intersects(start, end)) continue
+      // 跳过与块级公式重叠的结果
+      if (ranges.some((range) => range.from < end && range.to > start)) continue
+      ranges.push(
+        Decoration.replace({ widget: new MathWidget(tex, false, start, end) }).range(start, end)
+      )
+    }
+  }
+  for (const range of view.visibleRanges) scan(range.from, range.to)
+  ranges.sort((a, b) => a.from - b.from)
+  return Decoration.set(ranges, true)
+}
+
+const mathPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+    constructor(view: EditorView) {
+      this.decorations = buildMathDecorations(view)
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.selectionSet || update.viewportChanged) {
+        this.decorations = buildMathDecorations(update.view)
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations }
+)
+
 export function livePreviewExtension(
   mode: LiveMode,
   getDocPath: () => string | null,
@@ -1424,5 +1614,5 @@ export function livePreviewExtension(
     },
     { decorations: (plugin) => plugin.decorations }
   )
-  return [blocks, inline]
+  return [blocks, inline, mathPlugin]
 }

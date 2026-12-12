@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { EditorView } from '@codemirror/view'
 import { renderMarkdown } from '@renderer/markdown/render'
+import { renderMermaidBlocks } from '@renderer/markdown/mermaid'
 import { resolveRelative } from '@renderer/markdown/paths'
 import { loadScrollPosition, saveScrollPosition } from '@renderer/stores/persist'
 import { useAppStore } from '@renderer/stores/app.store'
@@ -131,6 +132,23 @@ export default function Preview({ getEditorView }: Props) {
       cancelled = true
     }
   }, [file, theme, preset, viewMode])
+
+  // Mermaid 占位异步渲染为 SVG；主题切换时按新配色重绘
+  useEffect(() => {
+    const root = articleRef.current
+    if (!root || !html || viewMode !== 'split') return
+    let cancelled = false
+    void renderMermaidBlocks(root, theme).then((changed) => {
+      if (!changed || cancelled) return
+      const scroller = scrollerRef.current
+      if (scroller && barRef.current && progressRef.current) {
+        applyProgress(scroller, barRef.current, progressRef.current)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [html, theme, viewMode])
 
   useLayoutEffect(() => {
     if (!file || !html || viewMode !== 'split') return
