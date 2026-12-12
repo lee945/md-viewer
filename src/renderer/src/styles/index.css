@@ -961,9 +961,61 @@ body[data-dragging='true'] {
   opacity: 0;
   transition: opacity 0.15s;
   pointer-events: none;
+  appearance: none;
+  cursor: pointer;
 }
 .code-wrap:hover .code-lang-tag {
   opacity: 1;
+  /* 只有可见时才接受点击，避免透明标签挡住首行代码的光标定位 */
+  pointer-events: auto;
+}
+.code-lang-menu {
+  position: absolute;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(120px, 1fr));
+  gap: 2px;
+  width: max-content;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+.code-lang-item {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.code-lang-item:hover {
+  background: var(--bg-hover);
+}
+.code-lang-item.active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+.code-lang-input {
+  grid-column: 1 / -1;
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+.code-lang-input:focus {
+  border-color: var(--accent);
 }
 /* flow-root 让子元素外边距留在盒子内：块组件的高度须与视觉占位一致，
    否则 CodeMirror 的高度表会比真实布局短一截，点击/框选会错位到下方的隐藏源码行 */

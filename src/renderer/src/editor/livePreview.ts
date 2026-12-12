@@ -15,6 +15,7 @@ import { md } from '@renderer/markdown/parser'
 import { ensureLanguages, highlightCode, isLanguageLoaded } from '@renderer/markdown/highlighter'
 import { sanitizeHtml } from '@renderer/markdown/sanitize'
 import { resolveRelative, toAssetUrl } from '@renderer/markdown/paths'
+import { COMMON_LANGUAGES } from '@renderer/markdown/languages'
 import {
   applyTableEdit,
   parseTableSource,
@@ -225,7 +226,9 @@ class CodeBlockWidget extends WidgetType {
     private readonly from: number,
     private readonly to: number,
     private readonly source: string,
-    private readonly rebuild: (code: string) => string
+    private readonly rebuild: (code: string) => string,
+    /** 围栏代码块可改语言；缩进代码块没有围栏，传 null */
+    private readonly rebuildWithLang: ((code: string, lang: string) => string) | null = null
   ) {
     super()
   }
@@ -289,6 +292,77 @@ class CodeBlockWidget extends WidgetType {
     if (next === this.source) return
     view.dispatch({ changes: { from: this.from, to: this.to, insert: next } })
   }
+  /** 切换围栏语言：先把正在编辑的文本写回，再重建围栏行 */
+  private setLanguage(view: EditorView, lang: string): void {
+    if (!this.rebuildWithLang) return
+    if (this.to > view.state.doc.length) return
+    if (view.state.doc.sliceString(this.from, this.to) !== this.source) return
+    const pre = this.wrap?.querySelector('pre')
+    const code = pre ? CodeBlockWidget.editableText(pre) : this.code
+    const next = this.rebuildWithLang(code, lang)
+    if (next === this.source) return
+    view.dispatch({
+      changes: { from: this.from, to: this.to, insert: next },
+      userEvent: 'input'
+    })
+  }
+  /** 语言下拉：常用语言列表 + 自定义输入 */
+  private openLangMenu(view: EditorView, host: HTMLElement, anchor: HTMLElement): void {
+    host.querySelector('.code-lang-menu')?.remove()
+    const menu = document.createElement('div')
+    menu.className = 'code-lang-menu'
+    const close = (): void => {
+      menu.remove()
+      document.removeEventListener('mousedown', onOutside, true)
+      document.removeEventListener('keydown', onKey, true)
+    }
+    const onOutside = (event: MouseEvent): void => {
+      if (!menu.contains(event.target as Node)) close()
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        close()
+      }
+    }
+    const pick = (lang: string): void => {
+      close()
+      this.setLanguage(view, lang)
+    }
+    // 自定义输入放最上面：列表可能要滚动，语言名不在列表里时不用往下找
+    const custom = document.createElement('input')
+    custom.className = 'code-lang-input'
+    custom.placeholder = '输入语言名后回车'
+    custom.value = this.lang
+    custom.addEventListener('mousedown', (event) => event.stopPropagation())
+    custom.addEventListener('keydown', (event) => {
+      event.stopPropagation()
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        pick(custom.value.trim())
+      }
+    })
+    menu.appendChild(custom)
+    for (const choice of COMMON_LANGUAGES) {
+      const item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'code-lang-item'
+      item.textContent = choice.label
+      item.dataset['lang'] = choice.id
+      if (choice.id === this.lang.toLowerCase()) item.classList.add('active')
+      item.addEventListener('click', () => pick(choice.id))
+      menu.appendChild(item)
+    }
+    host.appendChild(menu)
+    const hostRect = host.getBoundingClientRect()
+    menu.style.top = `${anchor.offsetTop + anchor.offsetHeight + 4}px`
+    menu.style.left = `${Math.min(Math.max(0, anchor.offsetLeft), Math.max(0, hostRect.width - 180))}px`
+    // 延后注册：当前这次点击不应立刻把菜单关掉
+    setTimeout(() => {
+      document.addEventListener('mousedown', onOutside, true)
+      document.addEventListener('keydown', onKey, true)
+    }, 0)
+  }
   toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('div')
     wrap.className = 'cm-md-block cm-md-rendered markdown-body cm-md-codeblock'
@@ -311,9 +385,22 @@ class CodeBlockWidget extends WidgetType {
       // 行数变化时让 CM 重新量高，避免编辑中的代码盖住下方内容
       pre.addEventListener('input', () => view.requestMeasure())
     }
-    if (this.lang) {
-      // 语言标签只作提示：不接收指针事件，避免长语言名盖住首行代码的点击。
-      // 需要改语言时 Ctrl/Cmd+点击进入源码态改围栏行。
+    if (this.rebuildWithLang) {
+      // 语言标签：点开可选常用语言，也可以直接输入语言名
+      const tag = document.createElement('button')
+      tag.type = 'button'
+      tag.className = 'code-lang-tag'
+      tag.textContent = this.lang || 'text'
+      tag.title = '切换代码块语言'
+      tag.addEventListener('mousedown', (event) => event.preventDefault())
+      tag.addEventListener('click', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        this.openLangMenu(view, inner, tag)
+      })
+      inner.appendChild(tag)
+    } else if (this.lang) {
+      // 缩进代码块没有围栏行可改，只作提示
       const tag = document.createElement('span')
       tag.className = 'code-lang-tag'
       tag.textContent = this.lang
@@ -1559,6 +1646,14 @@ function buildRenderedBlocks(
               ...next.split('\n').map((line) => linePrefix + line),
               ...(closeText !== null ? [closeText] : [])
             ].join('\n')
+          // 改语言：保留引用/缩进前缀与围栏字符、长度，只替换围栏行的语言部分
+          const fence = openText.slice(linePrefix.length).match(/^(`{3,}|~{3,})/)?.[1] ?? '```'
+          const rebuildWithLang = (next: string, nextLang: string): string =>
+            [
+              `${linePrefix}${fence}${nextLang}`,
+              ...next.split('\n').map((line) => linePrefix + line),
+              ...(closeText !== null ? [closeText] : [])
+            ].join('\n')
           if (lang.toLowerCase() === 'mermaid') {
             addBlock(from, to, new MermaidWidget(code, from, getTheme().scheme))
             return false
@@ -1575,7 +1670,8 @@ function buildRenderedBlocks(
               from,
               to,
               doc.sliceString(from, to),
-              rebuild
+              rebuild,
+              rebuildWithLang
             )
           )
           return false
