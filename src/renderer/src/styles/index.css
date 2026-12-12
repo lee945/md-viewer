@@ -1301,6 +1301,24 @@ body[data-dragging='true'] {
 }
 
 /* 底部状态栏：字数统计 + 专注 / 打字机模式开关 */
+/* 崩溃恢复横幅：贴底横条（不遮挡标签栏），和外部修改的浮层区分开 */
+.draft-banner {
+  position: static;
+  transform: none;
+  left: auto;
+  top: auto;
+  z-index: auto;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: none;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  border-top-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elevated));
+  box-shadow: none;
+  padding: 7px 14px;
+}
+
 .status-bar {
   flex: none;
   display: flex;

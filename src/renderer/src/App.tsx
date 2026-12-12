@@ -14,6 +14,7 @@ import { renderMarkdown } from '@renderer/markdown/render'
 import { buildStandaloneHtml, inlineExportImages, inlineKatexCss, renderMermaidForExport } from './export/exportDoc'
 import { FONT_STACKS } from '@shared/reading'
 import { shouldAutoSave } from './editor/autosave'
+import { DRAFT_WRITE_DELAY_MS, formatDraftTime, shouldOfferRecovery } from './stores/drafts'
 import { paletteToVars, THEMES } from '@shared/themes'
 
 export default function App() {
@@ -46,16 +47,23 @@ export default function App() {
   const saveNow = useCallback(async (doc?: string) => {
     const state = useAppStore.getState()
     if (!state.file) return false
+    const path = state.file.path
     const content = doc ?? editorViewRef.current?.state.doc.toString() ?? state.file.content
-    return state.save(content)
+    const ok = await state.save(content)
+    // 落盘成功：草稿已经没用了
+    if (ok) void window.api.clearDraft(path)
+    return ok
   }, [])
 
   /** 自动保存用：静默保存，冲突时不弹对话框 */
   const autoSaveNow = useCallback(async () => {
     const state = useAppStore.getState()
     if (!state.file) return false
+    const path = state.file.path
     const content = editorViewRef.current?.state.doc.toString() ?? state.file.content
-    return state.save(content, { silent: true })
+    const ok = await state.save(content, { silent: true })
+    if (ok) void window.api.clearDraft(path)
+    return ok
   }, [])
 
   // 自动保存：定时静默保存；文件被外部改动或正在保存时跳过，把决定权留给用户
@@ -79,6 +87,54 @@ export default function App() {
     }, autoSaveMinutes * 60_000)
     return () => window.clearInterval(timer)
   }, [autoSaveMinutes, autoSaveNow])
+
+  // 未保存草稿：有改动时定期把内容写到应用数据目录，崩溃后可恢复
+  const draftTimerRef = useRef(0)
+  const draftRef = useRef<{ path: string; savedAt: number } | null>(null)
+  const [draft, setDraft] = useState<{ content: string; savedAt: number } | null>(null)
+  useEffect(() => {
+    const path = file?.path ?? null
+    if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current)
+    if (!path || !dirty) return
+    draftTimerRef.current = window.setTimeout(() => {
+      draftTimerRef.current = 0
+      const state = useAppStore.getState()
+      const current = state.file
+      if (!current || current.path !== path || !state.dirty) return
+      const content = editorViewRef.current?.state.doc.toString() ?? current.content
+      void window.api.writeDraft(path, content).then((result) => {
+        if (result.ok) draftRef.current = { path, savedAt: Date.now() }
+      })
+    }, DRAFT_WRITE_DELAY_MS)
+    return () => {
+      if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current)
+    }
+  }, [file?.path, dirty, file?.content])
+
+  // 启动时检查有没有上次没保存下来的草稿
+  useEffect(() => {
+    if (!file) return
+    let cancelled = false
+    void window.api.listDrafts().then(async (result) => {
+      if (cancelled || !result.ok) return
+      const current = useAppStore.getState().file
+      if (!current) return
+      const hit = result.data.find((item) => shouldOfferRecovery(item, current.path))
+      if (!hit) return
+      const read = await window.api.readDraft(hit.key)
+      if (cancelled || !read.ok || !read.data) return
+      // 草稿与磁盘内容一致说明没有未保存内容，直接清掉
+      if (read.data.content === current.content) {
+        void window.api.clearDraft(current.path)
+        return
+      }
+      setDraft({ content: read.data.content, savedAt: read.data.savedAt })
+    })
+    return () => {
+      cancelled = true
+    }
+    // 只在切换到新文件时检查一次
+  }, [file?.path])
 
   const exportAs = useCallback(async (format: 'html' | 'pdf') => {
     const state = useAppStore.getState()
@@ -313,6 +369,35 @@ export default function App() {
           <Welcome />
         )}
       </div>
+      {draft && (
+        <div className="external-banner draft-banner" role="status">
+          <span>
+            检测到未保存的草稿（{formatDraftTime(draft.savedAt)}保存），可能是上次异常退出留下的
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const content = draft.content
+              setDraft(null)
+              const state = useAppStore.getState()
+              // 恢复成「有改动」的状态，让用户决定保存还是丢弃
+              state.setContent(content)
+            }}
+          >
+            恢复草稿
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const path = useAppStore.getState().file?.path
+              setDraft(null)
+              if (path) void window.api.clearDraft(path)
+            }}
+          >
+            丢弃
+          </button>
+        </div>
+      )}
       <StatusBar />
       {external && (
         <div className="external-banner" role="status">

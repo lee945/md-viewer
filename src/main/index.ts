@@ -21,6 +21,7 @@ import { listDirectory } from './services/dir'
 import { createEntry, renameEntry } from './services/fileops'
 import { searchWorkspace } from './services/search'
 import { readMarkdownFile, writeMarkdownFile } from './services/text'
+import { clearDraft, isDraftKey, listDrafts, readDraft, writeDraft } from './services/drafts'
 import { DirWatchers, FileWatcher, type WatchFactory } from './services/watcher'
 import {
   applyWorkspace,
@@ -761,6 +762,59 @@ function registerIpc(): void {
     } finally {
       if (!pdfWin.isDestroyed()) pdfWin.destroy()
       await fs.promises.unlink(temp).catch(() => undefined)
+    }
+  })
+
+  // 未保存草稿：崩溃 / 异常退出后用来恢复
+  const draftDir = path.join(app.getPath('userData'), 'drafts')
+
+  ipcMain.handle(IPC.draftWrite, async (event, originalPath: unknown, content: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (
+      typeof originalPath !== 'string' ||
+      originalPath.length === 0 ||
+      originalPath.includes('\0') ||
+      typeof content !== 'string'
+    ) {
+      return { ok: false, error: '无效的草稿参数' }
+    }
+    try {
+      await writeDraft(draftDir, originalPath, content)
+      return { ok: true, data: null }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.handle(IPC.draftList, async (event) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    try {
+      return { ok: true, data: await listDrafts(draftDir) }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.handle(IPC.draftRead, async (event, key: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (!isDraftKey(key)) return { ok: false, error: '无效的草稿标识' }
+    try {
+      return { ok: true, data: await readDraft(draftDir, key) }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.handle(IPC.draftClear, async (event, originalPath: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (typeof originalPath !== 'string' || originalPath.length === 0) {
+      return { ok: false, error: '无效的草稿参数' }
+    }
+    try {
+      await clearDraft(draftDir, originalPath)
+      return { ok: true, data: null }
+    } catch (err) {
+      return errorResult(err)
     }
   })
 

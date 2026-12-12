@@ -40,5 +40,9 @@ export const IPC = {
   exportHtml: 'export:html',
   exportPdf: 'export:pdf',
   menuExportHtml: 'menu:export-html',
-  menuExportPdf: 'menu:export-pdf'
+  menuExportPdf: 'menu:export-pdf',
+  draftWrite: 'draft:write',
+  draftList: 'draft:list',
+  draftRead: 'draft:read',
+  draftClear: 'draft:clear'
 } as const

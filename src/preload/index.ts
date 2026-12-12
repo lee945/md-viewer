@@ -4,6 +4,8 @@ import type {
   ColorScheme,
   DesktopAPI,
   DirEntry,
+  DraftContent,
+  DraftSummary,
   FileInfo,
   FileOpenResult,
   ImageSaveMode,
@@ -107,7 +109,14 @@ const api: DesktopAPI = {
       IpcResult<{ path: string } | null>
     >,
   onMenuExportHtml: (cb) => subscribe(IPC.menuExportHtml, () => cb()),
-  onMenuExportPdf: (cb) => subscribe(IPC.menuExportPdf, () => cb())
+  onMenuExportPdf: (cb) => subscribe(IPC.menuExportPdf, () => cb()),
+  writeDraft: (originalPath: string, content: string) =>
+    ipcRenderer.invoke(IPC.draftWrite, originalPath, content) as Promise<IpcResult<null>>,
+  listDrafts: () => ipcRenderer.invoke(IPC.draftList) as Promise<IpcResult<DraftSummary[]>>,
+  readDraft: (key: string) =>
+    ipcRenderer.invoke(IPC.draftRead, key) as Promise<IpcResult<DraftContent | null>>,
+  clearDraft: (originalPath: string) =>
+    ipcRenderer.invoke(IPC.draftClear, originalPath) as Promise<IpcResult<null>>
 }
 
 contextBridge.exposeInMainWorld('api', api)

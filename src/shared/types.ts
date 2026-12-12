@@ -17,6 +17,21 @@ export interface ReadingSettings {
   codeLineNumbers: boolean
 }
 
+/** 未保存草稿摘要（不含正文） */
+export interface DraftSummary {
+  key: string
+  originalPath: string
+  savedAt: number
+  size: number
+}
+
+/** 读回的草稿正文 */
+export interface DraftContent {
+  originalPath: string
+  savedAt: number
+  content: string
+}
+
 export interface PrefsState {
   reading: ReadingSettings
   theme: ColorScheme
@@ -152,6 +167,11 @@ export interface DesktopAPI {
   onMenuSetImageSaveMode(cb: (mode: ImageSaveMode) => void): () => void
   /** 菜单里切换自动保存间隔（分钟，0 = 关闭） */
   onMenuSetAutoSave(cb: (minutes: number) => void): () => void
+  /** 写入/清理未保存草稿（崩溃恢复用） */
+  writeDraft(originalPath: string, content: string): Promise<IpcResult<null>>
+  listDrafts(): Promise<IpcResult<DraftSummary[]>>
+  readDraft(key: string): Promise<IpcResult<DraftContent | null>>
+  clearDraft(originalPath: string): Promise<IpcResult<null>>
   confirmDiscard(): Promise<'save' | 'discard' | 'cancel'>
   confirmOverwrite(): Promise<boolean>
   onRequestSaveAndClose(cb: () => void): () => void
