@@ -15,6 +15,13 @@ import { md } from '@renderer/markdown/parser'
 import { ensureLanguages, highlightCode, isLanguageLoaded } from '@renderer/markdown/highlighter'
 import { sanitizeHtml } from '@renderer/markdown/sanitize'
 import { resolveRelative, toAssetUrl } from '@renderer/markdown/paths'
+import {
+  applyTableEdit,
+  parseTableSource,
+  serializeTable,
+  type TableAlign,
+  type TableEdit
+} from '@renderer/markdown/table-source'
 import katex from 'katex'
 import { renderMermaidSvg, mermaidErrorMessage } from '@renderer/markdown/mermaid'
 
@@ -624,8 +631,51 @@ function tableSelectionToMarkdown(
  * 表格：渲染结果里的单元格可直接编辑（Typora 式），失焦/回车/Esc 时写回 Markdown。
  * 编辑期间不改文档，避免组件重建打断输入法组合；Ctrl/Cmd+点击回退源码态调整结构。
  */
+
+/** 表格工具条操作后，等组件重建再把焦点放回目标单元格 */
+let pendingTableFocus: { from: number; row: number; col: number } | null = null
+
+/** 选区当前所在单元格：row 为视觉行号（表头 0），col 为列号 */
+function selectionCell(table: HTMLTableElement): { row: number; col: number } | null {
+  const sel = window.getSelection()
+  const node = sel?.anchorNode
+  const el = node instanceof Element ? node : node?.parentElement
+  const cell = el?.closest('th, td') as HTMLTableCellElement | null
+  if (!cell || !table.contains(cell)) return null
+  const row = Array.prototype.indexOf.call(table.rows, cell.parentElement)
+  return row >= 0 ? { row, col: cell.cellIndex } : null
+}
+
+/** 选区跨到的所有列；没有多列选区时退回到当前列 */
+function selectionColumns(table: HTMLTableElement, fallback: number): number[] {
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return [fallback]
+  const range = sel.getRangeAt(0)
+  const cols = new Set<number>()
+  for (const row of Array.from(table.rows)) {
+    Array.from(row.cells).forEach((cell, index) => {
+      if (range.intersectsNode(cell)) cols.add(index)
+    })
+  }
+  return cols.size ? Array.from(cols).sort((a, b) => a - b) : [fallback]
+}
+
+function focusTableCell(table: HTMLTableElement, row: number, col: number): void {
+  const tr = table.rows[Math.max(0, Math.min(row, table.rows.length - 1))]
+  const cell = tr?.cells[Math.max(0, Math.min(col, tr.cells.length - 1))]
+  if (!cell) return
+  table.focus()
+  const range = document.createRange()
+  range.selectNodeContents(cell)
+  range.collapse(false)
+  const selection = window.getSelection()
+  selection?.removeAllRanges()
+  selection?.addRange(range)
+}
+
 class TableWidget extends WidgetType {
   private wrap: HTMLElement | null = null
+  private activeCell: { row: number; col: number } | null = null
   constructor(
     private readonly html: string,
     private readonly source: string,
@@ -659,6 +709,113 @@ class TableWidget extends WidgetType {
     if (next === this.source) return
     view.dispatch({ changes: { from: this.from, to: this.to, insert: next } })
   }
+  /** 结构化编辑：先按当前 DOM 序列化（吸收未提交的单元格改动），改源码后整块替换 */
+  private applyEdit(
+    view: EditorView,
+    edit: TableEdit,
+    focus: { row: number; col: number }
+  ): void {
+    if (this.to > view.state.doc.length) return
+    // 位置失效（文档被外部改动）时禁止盲写
+    if (view.state.doc.sliceString(this.from, this.to) !== this.source) return
+    const table = this.wrap?.querySelector('table') as HTMLTableElement | null
+    if (!table) return
+    const current = tableToMarkdown(table, this.source)
+    const data = parseTableSource(current)
+    if (!data) return
+    const next = applyTableEdit(data, edit)
+    if (!next) return
+    const text = serializeTable(next)
+    if (text === current) return
+    pendingTableFocus = { from: this.from, row: focus.row, col: focus.col }
+    view.dispatch({
+      changes: { from: this.from, to: this.to, insert: text },
+      userEvent: 'input'
+    })
+  }
+  /** 表头上方的浮动工具条：行列增删 + 当前列（或多选列）对齐 */
+  private buildBar(view: EditorView, table: HTMLTableElement): HTMLElement {
+    const bar = document.createElement('div')
+    bar.className = 'cm-md-table-bar'
+    bar.setAttribute('role', 'toolbar')
+    bar.contentEditable = 'false'
+    const cell = (): { row: number; col: number } | null => this.activeCell ?? selectionCell(table)
+    const button = (
+      label: string,
+      title: string,
+      run: () => void,
+      align?: TableAlign
+    ): HTMLButtonElement => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.tabIndex = -1
+      btn.textContent = label
+      btn.title = title
+      if (align) btn.dataset.align = align
+      btn.addEventListener('click', run)
+      return btn
+    }
+    const sep = (): HTMLElement => {
+      const el = document.createElement('span')
+      el.className = 'cm-md-table-bar-sep'
+      return el
+    }
+    bar.append(
+      button('＋行', '在下方插入行（Ctrl+Enter）', () => {
+        const c = cell()
+        if (!c) return
+        this.applyEdit(view, { kind: 'insert-row', index: c.row }, { row: c.row + 1, col: c.col })
+      }),
+      button('－行', '删除当前行（Ctrl+Shift+Backspace）', () => {
+        const c = cell()
+        if (!c) return
+        const index = c.row === 0 ? -1 : c.row - 1
+        this.applyEdit(view, { kind: 'delete-row', index }, { row: c.row, col: c.col })
+      }),
+      sep(),
+      button('＋列', '在右侧插入列', () => {
+        const c = cell()
+        if (!c) return
+        this.applyEdit(
+          view,
+          { kind: 'insert-col', index: c.col + 1 },
+          { row: c.row, col: c.col + 1 }
+        )
+      }),
+      button('－列', '删除当前列', () => {
+        const c = cell()
+        if (!c) return
+        this.applyEdit(view, { kind: 'delete-col', index: c.col }, { row: c.row, col: c.col })
+      }),
+      sep(),
+      button('左', '本列左对齐', () => this.alignTable(view, table, ':---'), ':---'),
+      button('中', '本列居中对齐', () => this.alignTable(view, table, ':---:'), ':---:'),
+      button('右', '本列右对齐', () => this.alignTable(view, table, '---:'), '---:')
+    )
+    // 按下工具条不转移焦点，选区与正在编辑的单元格保持不变
+    bar.addEventListener('mousedown', (event) => {
+      event.preventDefault()
+      const c = selectionCell(table)
+      if (c) this.activeCell = c
+      this.syncBar(table, bar)
+    })
+    return bar
+  }
+  private alignTable(view: EditorView, table: HTMLTableElement, align: TableAlign): void {
+    const c = this.activeCell ?? selectionCell(table)
+    if (!c) return
+    const columns = selectionColumns(table, c.col)
+    this.applyEdit(view, { kind: 'align', columns, align }, { row: c.row, col: c.col })
+  }
+  private syncBar(table: HTMLTableElement, bar: HTMLElement): void {
+    const data = parseTableSource(tableToMarkdown(table, this.source))
+    const c = this.activeCell ?? selectionCell(table)
+    if (!data || !c) return
+    const current = data.aligns[Math.min(c.col, data.aligns.length - 1)]
+    for (const btn of Array.from(bar.querySelectorAll<HTMLButtonElement>('button[data-align]'))) {
+      btn.classList.toggle('active', btn.dataset.align === current)
+    }
+  }
   toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('div')
     wrap.className = 'cm-md-block cm-md-rendered markdown-body cm-md-table'
@@ -686,10 +843,57 @@ class TableWidget extends WidgetType {
     wrap.addEventListener('focusout', (event) => {
       const next = event.relatedTarget as Node | null
       if (next && wrap.contains(next)) return
+      wrap.classList.remove('cm-md-table-active')
       this.commit(view)
+    })
+    const bar = this.buildBar(view, table)
+    wrap.appendChild(bar)
+    // 工具条贴着表格上沿浮动（块容器是满宽的，不能直接 right: 0）；
+    // 表格比工具条窄时改为左缘对齐，免得工具条向左飘出表格外
+    const placeBar = (): void => {
+      if (!table.isConnected || !bar.isConnected) return
+      const tableRect = table.getBoundingClientRect()
+      const wrapRect = wrap.getBoundingClientRect()
+      const barWidth = bar.getBoundingClientRect().width
+      if (barWidth > tableRect.width) {
+        bar.style.right = 'auto'
+        bar.style.left = `${Math.round(tableRect.left - wrapRect.left)}px`
+      } else {
+        bar.style.left = 'auto'
+        bar.style.right = `${Math.max(4, Math.round(wrapRect.right - tableRect.right))}px`
+      }
+    }
+    placeBar()
+    wrap.addEventListener('focusin', () => {
+      wrap.classList.add('cm-md-table-active')
+      placeBar()
+      this.syncBar(table, bar)
+    })
+    wrap.addEventListener('mouseup', () => {
+      const c = selectionCell(table)
+      if (c) this.activeCell = c
+      wrap.classList.add('cm-md-table-active')
+      placeBar()
+      this.syncBar(table, bar)
     })
     wrap.addEventListener('keydown', (event) => {
       if (event.isComposing) return
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key === 'Enter') {
+        event.preventDefault()
+        const c = selectionCell(table)
+        if (c) {
+          this.applyEdit(view, { kind: 'insert-row', index: c.row }, { row: c.row + 1, col: c.col })
+        }
+        return
+      }
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key === 'Backspace') {
+        event.preventDefault()
+        const c = selectionCell(table)
+        if (!c) return
+        const index = c.row === 0 ? -1 : c.row - 1
+        this.applyEdit(view, { kind: 'delete-row', index }, { row: c.row, col: c.col })
+        return
+      }
       if (event.key === 'Escape' || event.key === 'Enter') {
         event.preventDefault()
         ;(document.activeElement as HTMLElement | null)?.blur()
@@ -719,6 +923,7 @@ class TableWidget extends WidgetType {
         const selection = window.getSelection()
         selection?.removeAllRanges()
         selection?.addRange(range)
+        this.activeCell = selectionCell(table)
       }
     })
     // 渲染表格里复制选中内容时给出 Markdown 源码，避免落入浏览器默认的制表符纯文本
@@ -734,6 +939,18 @@ class TableWidget extends WidgetType {
       event.stopPropagation()
       event.preventDefault()
     })
+    // 工具条操作后把焦点放回目标单元格，便于继续输入
+    if (pendingTableFocus && pendingTableFocus.from === this.from) {
+      const target = pendingTableFocus
+      pendingTableFocus = null
+      window.requestAnimationFrame(() => {
+        if (!table.isConnected) return
+        focusTableCell(table, target.row, target.col)
+        this.activeCell = { row: target.row, col: target.col }
+        wrap.classList.add('cm-md-table-active')
+        this.syncBar(table, bar)
+      })
+    }
     return wrap
   }
 }

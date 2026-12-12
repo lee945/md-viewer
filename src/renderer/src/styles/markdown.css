@@ -225,6 +225,15 @@
   background: var(--bg-elevated);
 }
 
+/* 空单元格（新增行列、删空内容后）没有行盒会让整行塌陷成一条细线，
+   光标也会溢出格子。用一个空的行内块撑出行盒；伪元素不进 textContent，
+   所以写回 Markdown 时不会混入不可见字符 */
+.markdown-body td:empty::after,
+.markdown-body th:empty::after {
+  content: '';
+  display: inline-block;
+}
+
 .markdown-body img {
   max-width: 100%;
   height: auto;

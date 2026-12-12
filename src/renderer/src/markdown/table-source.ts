@@ -1,0 +1,127 @@
+/** 表格 Markdown 源码的结构化编辑：行列增删、列对齐。 */
+
+export type TableAlign = '---' | ':---' | ':---:' | '---:'
+
+export interface TableData {
+  header: string[]
+  aligns: TableAlign[]
+  rows: string[][]
+}
+
+export type TableEdit =
+  | { kind: 'insert-row'; index: number }
+  | { kind: 'delete-row'; index: number }
+  | { kind: 'insert-col'; index: number }
+  | { kind: 'delete-col'; index: number }
+  | { kind: 'align'; columns: number[]; align: TableAlign }
+
+const SEP_CELL = /^\s*:?-+:?\s*$/
+
+/** 按未转义的竖线拆分行；字面量 `\|` 保留在单元格里 */
+function splitRow(line: string): string[] {
+  let text = line.trim()
+  if (text.startsWith('|')) text = text.slice(1)
+  if (text.endsWith('|')) text = text.slice(0, -1)
+  const cells: string[] = []
+  let cur = ''
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '\\' && text[i + 1] === '|') {
+      cur += '\\|'
+      i++
+      continue
+    }
+    if (ch === '|') {
+      cells.push(cur.trim())
+      cur = ''
+      continue
+    }
+    cur += ch
+  }
+  cells.push(cur.trim())
+  return cells
+}
+
+function toAlign(cell: string): TableAlign {
+  const text = cell.trim()
+  const left = text.startsWith(':')
+  const right = text.endsWith(':')
+  return left && right ? ':---:' : right ? '---:' : left ? ':---' : '---'
+}
+
+export function parseTableSource(source: string): TableData | null {
+  const lines = source.split('\n').filter((line) => line.trim() !== '')
+  if (lines.length < 2) return null
+  const header = splitRow(lines[0])
+  const sep = splitRow(lines[1])
+  if (!sep.every((cell) => SEP_CELL.test(cell))) return null
+  const cols = header.length
+  const aligns: TableAlign[] = []
+  for (let i = 0; i < cols; i++) aligns.push(sep[i] ? toAlign(sep[i]) : '---')
+  const rows = lines.slice(2).map((line) => {
+    const cells = splitRow(line).slice(0, cols)
+    while (cells.length < cols) cells.push('')
+    return cells
+  })
+  return { header, aligns, rows }
+}
+
+export function serializeTable(data: TableData): string {
+  const line = (cells: string[]): string => `| ${cells.join(' | ')} |`
+  const sep = data.header.map((_, i) => data.aligns[i] ?? '---')
+  return [line(data.header), line(sep), ...data.rows.map(line)].join('\n')
+}
+
+function clone(data: TableData): TableData {
+  return {
+    header: [...data.header],
+    aligns: [...data.aligns],
+    rows: data.rows.map((row) => [...row])
+  }
+}
+
+export function applyTableEdit(data: TableData, edit: TableEdit): TableData | null {
+  const next = clone(data)
+  const cols = next.header.length
+  switch (edit.kind) {
+    case 'insert-row': {
+      if (edit.index < 0 || edit.index > next.rows.length) return null
+      next.rows.splice(edit.index, 0, new Array(cols).fill(''))
+      return next
+    }
+    case 'delete-row': {
+      if (edit.index === -1) {
+        // 删除表头：下一行顶上来当表头；没有数据行时不处理
+        if (next.rows.length === 0) return null
+        next.header = next.rows.shift() as string[]
+        return next
+      }
+      if (edit.index < 0 || edit.index >= next.rows.length) return null
+      next.rows.splice(edit.index, 1)
+      return next
+    }
+    case 'insert-col': {
+      if (edit.index < 0 || edit.index > cols) return null
+      next.header.splice(edit.index, 0, '')
+      next.aligns.splice(edit.index, 0, '---')
+      for (const row of next.rows) row.splice(edit.index, 0, '')
+      return next
+    }
+    case 'delete-col': {
+      if (cols <= 1 || edit.index < 0 || edit.index >= cols) return null
+      next.header.splice(edit.index, 1)
+      next.aligns.splice(edit.index, 1)
+      for (const row of next.rows) row.splice(edit.index, 1)
+      return next
+    }
+    case 'align': {
+      let changed = false
+      for (const col of edit.columns) {
+        if (col < 0 || col >= cols || next.aligns[col] === edit.align) continue
+        next.aligns[col] = edit.align
+        changed = true
+      }
+      return changed ? next : null
+    }
+  }
+}

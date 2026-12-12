@@ -859,6 +859,58 @@ body[data-dragging='true'] {
   cursor: text;
   outline: none;
 }
+/* 表格浮动工具条：光标进入表格时浮在表头上方（Typora 式），不挤占排版空间 */
+.cm-md-table {
+  position: relative;
+}
+.cm-md-table-bar {
+  position: absolute;
+  right: 4px;
+  top: -27px;
+  z-index: 5;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  /* 不继承阅读字号/行高：否则工具条会被撑高并盖住表头 */
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.cm-md-table-active .cm-md-table-bar {
+  display: flex;
+}
+.cm-md-table-bar button {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cm-md-table-bar button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.cm-md-table-bar button.active {
+  background: var(--bg-hover);
+  color: var(--accent);
+  font-weight: 600;
+}
+.cm-md-table-bar-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--border);
+}
 /* 代码块编辑态：围栏行隐藏，内容行以代码样式就地编辑。
    底色用半透明，避免盖住 z-index 为负的选区层 */
 .cm-line.cm-md-codeblock-src {
