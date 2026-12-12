@@ -86,6 +86,14 @@ export async function ensureLanguages(langs: string[]): Promise<void> {
   )
 }
 
+/** 语言是否已加载（未加载时渲染会降级为纯文本，调用方据此决定是否复用缓存） */
+export function isLanguageLoaded(lang: string | null | undefined): boolean {
+  if (!lang || !highlighter) return false
+  const id = normalizeLang(lang)
+  if (!id) return false
+  return highlighter.getLoadedLanguages().includes(id)
+}
+
 export function highlightCode(
   code: string,
   lang: string | null | undefined,

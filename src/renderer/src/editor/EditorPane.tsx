@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { EditorView } from '@codemirror/view'
+import type { EditorState } from '@codemirror/state'
 import { syntaxTree, ensureSyntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
 import {
@@ -19,6 +20,41 @@ import {
 } from './setup'
 
 const CONTENT_DEBOUNCE_MS = 150
+
+/**
+ * 每个文件保留一份 EditorState：切标签回来时撤销历史、光标位置都还在。
+ * 只在「缓存内容与磁盘内容一致」时复用，避免把已丢弃的改动重新带出来。
+ */
+const STATE_CACHE_LIMIT = 8
+const stateCache = new Map<string, EditorState>()
+
+function cacheKey(path: string): string {
+  return path.replace(/\//g, '\\').toLowerCase()
+}
+
+function rememberState(path: string, state: EditorState): void {
+  const key = cacheKey(path)
+  stateCache.delete(key)
+  stateCache.set(key, state)
+  while (stateCache.size > STATE_CACHE_LIMIT) {
+    const oldest = stateCache.keys().next().value
+    if (oldest === undefined) break
+    stateCache.delete(oldest)
+  }
+}
+
+function takeState(path: string, content: string): EditorState | null {
+  const key = cacheKey(path)
+  const cached = stateCache.get(key)
+  if (!cached) return null
+  // 编辑器内部统一是 LF，磁盘内容可能是 CRLF，比较前先归一化；
+  // 内容已变（丢弃改动 / 外部修改 / 重新打开）就作废历史
+  if (cached.doc.toString() !== content.replace(/\r\n?/g, '\n')) {
+    stateCache.delete(key)
+    return null
+  }
+  return cached
+}
 
 interface Props {
   onReady(view: EditorView | null): void
@@ -133,9 +169,16 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
     if (!view || !filePath) return
     if (pathRef.current && samePath(pathRef.current, filePath)) return
     flushPending()
+    // 离开当前文件时把状态存起来，切回来可以继续撤销
+    if (pathRef.current) rememberState(pathRef.current, view.state)
     pathRef.current = filePath
+    const content = useAppStore.getState().file?.content ?? ''
     externalRef.current = true
-    view.setState(createEditorState(useAppStore.getState().file?.content ?? '', makeHandlers(), editorOptions()))
+    view.setState(
+      takeState(filePath, content) ?? createEditorState(content, makeHandlers(), editorOptions())
+    )
+    // 复用的状态可能带着旧的模式/主题配置，统一按当前设置重新配置一次
+    view.dispatch({ effects: livePreviewCompartment.reconfigure(livePreviewFor(editorOptions())) })
     externalRef.current = false
     view.scrollDOM.scrollTop = 0
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -147,13 +190,15 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
     if (!pathRef.current || !samePath(pathRef.current, filePath)) return
     if (view.composing) return
     const current = view.state.doc.toString()
-    if (current === fileContent) return
+    // 编辑器内部统一 LF，磁盘可能是 CRLF：先归一化，避免仅换行符不同就整篇重写（会污染撤销历史）
+    const next = fileContent.replace(/\r\n?/g, '\n')
+    if (current === next) return
     if (timerRef.current) {
       window.clearTimeout(timerRef.current)
       timerRef.current = 0
     }
     externalRef.current = true
-    view.dispatch({ changes: { from: 0, to: current.length, insert: fileContent } })
+    view.dispatch({ changes: { from: 0, to: current.length, insert: next } })
     externalRef.current = false
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, fileContent])

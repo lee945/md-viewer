@@ -608,17 +608,20 @@ body {
   background: var(--bg);
   overflow-x: auto;
   overflow-y: hidden;
+  /* 标签多到需要横向滚动时，滚动条不占高度：否则会把标签顶上裁掉 */
+  scrollbar-width: none;
 }
 
 .tab-bar::-webkit-scrollbar {
-  height: 6px;
+  height: 0;
 }
 
 .tab {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 84px;
   max-width: 200px;
   padding: 4px 4px 4px 10px;
   font-size: 12px;
@@ -641,6 +644,7 @@ body {
 }
 
 .tab-name {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -829,6 +833,16 @@ body[data-dragging='true'] {
   justify-content: center;
   padding: 8px 0;
   color: var(--text-muted);
+}
+/* 渲染失败时改成普通块布局：报错 + 源码纵向排列，不要被 flex 挤成两栏 */
+.mermaid-block.mermaid-block-error {
+  display: block;
+}
+.mermaid-block.mermaid-block-error > * {
+  margin: 0 0 0.4em;
+}
+.mermaid-block.mermaid-block-error > pre {
+  margin: 0;
 }
 .mermaid-error {
   color: var(--danger);

@@ -284,3 +284,15 @@
   font-size: 0.9em;
   color: var(--text-muted);
 }
+
+/* Mermaid 渲染失败：报错 + 源码，方便照着改 */
+.markdown-body .mermaid-error {
+  margin: 0 0 0.4em;
+  color: var(--danger);
+  font-size: 0.9em;
+}
+
+.markdown-body .mermaid-error-src {
+  margin: 0;
+  font-size: 0.85em;
+}

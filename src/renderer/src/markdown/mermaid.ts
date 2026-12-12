@@ -27,6 +27,14 @@ export function mermaidErrorMessage(error: unknown): string {
   return trimmed || '语法错误'
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
 /** 渲染 Mermaid 源码为 SVG 字符串（失败抛错由调用方展示） */
 export async function renderMermaidSvg(source: string, scheme: ColorScheme): Promise<string> {
   const mermaid = await getMermaid(scheme)
@@ -53,9 +61,12 @@ export async function renderMermaidBlocks(root: HTMLElement, scheme: ColorScheme
     if (!source.trim()) continue
     try {
       block.innerHTML = await renderMermaidSvg(source, scheme)
+      block.classList.remove('mermaid-block-error')
       block.dataset['rendered'] = '1'
     } catch (error) {
-      block.textContent = `Mermaid 渲染失败：${mermaidErrorMessage(error)}`
+      // 分屏预览里没法点回源码态，报错时把源码一起显示出来，方便直接照着改
+      block.classList.add('mermaid-block-error')
+      block.innerHTML = `<div class="mermaid-error">Mermaid 渲染失败：${escapeHtml(mermaidErrorMessage(error))}</div><pre class="mermaid-error-src"><code>${escapeHtml(source)}</code></pre>`
       block.dataset['rendered'] = 'error'
     }
     changed = true

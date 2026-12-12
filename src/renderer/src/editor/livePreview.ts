@@ -12,7 +12,7 @@ import type { SyntaxNode } from '@lezer/common'
 import type { ColorScheme } from '@shared/types'
 import type { ThemePreset } from '@shared/themes'
 import { md } from '@renderer/markdown/parser'
-import { ensureLanguages, highlightCode } from '@renderer/markdown/highlighter'
+import { ensureLanguages, highlightCode, isLanguageLoaded } from '@renderer/markdown/highlighter'
 import { sanitizeHtml } from '@renderer/markdown/sanitize'
 import { resolveRelative, toAssetUrl } from '@renderer/markdown/paths'
 import katex from 'katex'
@@ -793,19 +793,33 @@ function footnotesOf(state: EditorState): FootnoteDef[] {
 const fragmentCache = new Map<string, string>()
 const FRAGMENT_CACHE_LIMIT = 200
 
-function renderFragment(source: string, docPath: string | null, inline = false): string {
-  const key = `${inline ? 'i' : 'b'}|${docPath ?? ''}|${source}`
+function renderFragment(
+  source: string,
+  docPath: string | null,
+  theme: LiveTheme,
+  inline = false
+): string {
+  const key = `${inline ? 'i' : 'b'}|${theme.preset}|${theme.scheme}|${docPath ?? ''}|${source}`
   const hit = fragmentCache.get(key)
   if (hit !== undefined) return hit
   let html = ''
+  // 片段里的代码块也要按当前主题高亮；语言未就绪时留空，由 Shiki 加载完成后的 refresh 重算
+  const previousHighlight = md.options.highlight
+  md.options.highlight = (code: string, lang: string): string => cachedHighlight(code, lang, theme)
   try {
     const env = { docPath: docPath ?? '' }
     html = sanitizeHtml(inline ? md.renderInline(source, env) : md.render(source, env))
   } catch {
     html = ''
+  } finally {
+    md.options.highlight = previousHighlight
   }
-  if (fragmentCache.size >= FRAGMENT_CACHE_LIMIT) fragmentCache.clear()
-  fragmentCache.set(key, html)
+  // 有语言还没加载完就先不缓存，避免把「未高亮」的结果长期留下来
+  const ready = inline || fenceLanguages(source).every((lang) => isLanguageLoaded(lang))
+  if (ready) {
+    if (fragmentCache.size >= FRAGMENT_CACHE_LIMIT) fragmentCache.clear()
+    fragmentCache.set(key, html)
+  }
   return html
 }
 
@@ -1170,12 +1184,14 @@ function buildDecorations(
 
 const REFRESH_BLOCKS = StateEffect.define<null>()
 
-const FENCE_LANG_RE = /^ {0,3}(?:`{3,}|~{3,})[ \t]*([\w#+.-]+)?/gm
+/** 围栏行可能带引用前缀（> ```js）或缩进，两侧都要能识别 */
+const FENCE_LANG_RE = /^[ \t]*(?:>[ \t]?)*[ \t]*[`~]{3,}[ \t]*([\w#+.-]+)?/
 
 function fenceLanguages(source: string): string[] {
   const langs: string[] = []
-  for (const match of source.matchAll(FENCE_LANG_RE)) {
-    if (match[1]) langs.push(match[1])
+  for (const line of source.split('\n')) {
+    const match = FENCE_LANG_RE.exec(line)
+    if (match?.[1]) langs.push(match[1])
   }
   return langs
 }
@@ -1269,7 +1285,7 @@ function buildRenderedBlocks(
         if (/^[ \t]*>[ \t]*\[![A-Za-z]+\]/.test(firstLine)) {
           const from = doc.lineAt(node.from).from
           const to = doc.lineAt(node.to).to
-          const html = renderFragment(doc.sliceString(from, to), docPath)
+          const html = renderFragment(doc.sliceString(from, to), docPath, theme)
           if (html.replace(/\s+/g, '')) {
             addBlock(from, to, new RenderedHtmlWidget(html, Math.min(from + 1, to), true))
             return false
@@ -1382,7 +1398,7 @@ function buildRenderedBlocks(
         const from = doc.lineAt(node.from).from
         const to = doc.lineAt(node.to).to
         const source = doc.sliceString(from, to)
-        const html = renderFragment(source, docPath)
+        const html = renderFragment(source, docPath, theme)
         if (html.replace(/\s+/g, '')) {
           addBlock(from, to, new TableWidget(html, source, from, to))
         }
@@ -1396,7 +1412,7 @@ function buildRenderedBlocks(
         coveredTo = region.to
         const from = doc.lineAt(region.from).from
         const to = doc.lineAt(region.to).to
-        const html = renderFragment(doc.sliceString(from, to), docPath)
+        const html = renderFragment(doc.sliceString(from, to), docPath, theme)
         if (html.replace(/\s+/g, '')) {
           addBlock(from, to, new RenderedHtmlWidget(html, Math.min(from + 1, to), true))
         }
@@ -1408,7 +1424,7 @@ function buildRenderedBlocks(
   })
 
   for (const def of footnotesOf(state)) {
-    const body = renderFragment(def.content, docPath, true)
+    const body = renderFragment(def.content, docPath, theme, true)
     const html = `<div class="cm-md-fn-def"><span class="fn-label">[${def.index}]</span><span class="fn-body">${body}</span></div>`
     addBlock(def.from, def.to, new RenderedHtmlWidget(html, Math.min(def.from + 1, def.to), false))
   }
