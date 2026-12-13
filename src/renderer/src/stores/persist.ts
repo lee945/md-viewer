@@ -156,3 +156,20 @@ export function saveScrollPosition(filePath: string, top: number): void {
     // 滚动中高频写入，存储失败时静默忽略
   }
 }
+
+// 编辑器（即时渲染 / 所见即所得）的滚动位置单独存：和预览的排版高度不同，
+// 共用一份会导致切模式时跳错位置
+const EDITOR_SCROLLS_KEY = 'mdv.editorScrolls'
+
+export function loadEditorScroll(filePath: string): number {
+  return parseScrollStore(localStorage.getItem(EDITOR_SCROLLS_KEY))[pathKey(filePath)]?.top ?? 0
+}
+
+export function saveEditorScroll(filePath: string, top: number): void {
+  try {
+    const store = parseScrollStore(localStorage.getItem(EDITOR_SCROLLS_KEY))
+    localStorage.setItem(EDITOR_SCROLLS_KEY, JSON.stringify(upsertScroll(store, filePath, top)))
+  } catch {
+    // 滚动中高频写入，存储失败时静默忽略
+  }
+}

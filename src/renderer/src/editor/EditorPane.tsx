@@ -8,7 +8,7 @@ import {
   useAppStore,
   type OutlineItem
 } from '@renderer/stores/app.store'
-import { samePath } from '@renderer/stores/persist'
+import { samePath, loadEditorScroll, saveEditorScroll } from '@renderer/stores/persist'
 import { uniqueHeadingId } from '@renderer/markdown/slug'
 import { resolveRelative } from '@renderer/markdown/paths'
 import {
@@ -197,7 +197,28 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
     // 复用的状态可能带着旧的模式/主题配置，统一按当前设置重新配置一次
     view.dispatch({ effects: livePreviewCompartment.reconfigure(livePreviewFor(editorOptions())) })
     externalRef.current = false
-    view.scrollDOM.scrollTop = 0
+    // 恢复该文件上次的阅读位置（分屏时滚动由预览负责，这里不插手）。
+    // 直接用 scrollTop 赋值会被 CM 的测量/滚动锚定冲掉，改为按高度换算成行再交给 CM 滚动
+    const savedTop = viewMode === 'split' ? 0 : loadEditorScroll(filePath)
+    const restoreTop = (): void => {
+      if (!view.dom.isConnected) return
+      const scroller = view.scrollDOM
+      const max = scroller.scrollHeight - scroller.clientHeight
+      if (max <= 0) return
+      const target = Math.min(savedTop, max)
+      if (target <= 0) {
+        scroller.scrollTop = 0
+        return
+      }
+      const block = view.lineBlockAtHeight(target)
+      view.dispatch({ effects: EditorView.scrollIntoView(block.from, { y: 'start' }) })
+    }
+    restoreTop()
+    if (savedTop > 0) {
+      // 渲染块（公式/图表/表格）高度是异步稳定的，补几次恢复
+      const timers = [150, 450].map((delay) => window.setTimeout(restoreTop, delay))
+      return () => timers.forEach((timer) => window.clearTimeout(timer))
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath])
 
@@ -274,9 +295,11 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
     // 单栏渲染模式下由编辑器提供大纲与活动标题（分屏时由预览 DOM 提供）
     let scrollRaf = 0
     let buildRaf = 0
+    let saveTimer = 0
     let retries = 0
     let viewRetries = 0
     let scrollEl: HTMLElement | null = null
+    const path = filePath
 
     const updateActive = (): void => {
       const view = viewRef.current
@@ -302,6 +325,12 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
 
     const onScroll = (): void => {
       if (!scrollRaf) scrollRaf = requestAnimationFrame(updateActive)
+      // 阅读位置记忆：滚动停下 400ms 后写入（切文件时也会在清理里补一次）
+      if (saveTimer) window.clearTimeout(saveTimer)
+      saveTimer = window.setTimeout(() => {
+        saveTimer = 0
+        if (scrollEl) saveEditorScroll(path, scrollEl.scrollTop)
+      }, 400)
     }
 
     // 语法树可能尚未完整解析：逐帧补建直到拿到标题（或确认文档无标题）
@@ -328,7 +357,12 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
 
     attach()
     return () => {
-      if (scrollEl) scrollEl.removeEventListener('scroll', onScroll)
+      if (scrollEl) {
+        scrollEl.removeEventListener('scroll', onScroll)
+        // 切走/切模式前补存一次，避免最后一段滚动没被记下来
+        saveEditorScroll(path, scrollEl.scrollTop)
+      }
+      if (saveTimer) window.clearTimeout(saveTimer)
       if (scrollRaf) cancelAnimationFrame(scrollRaf)
       if (buildRaf) cancelAnimationFrame(buildRaf)
     }
