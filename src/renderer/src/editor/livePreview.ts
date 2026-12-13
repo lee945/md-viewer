@@ -1466,6 +1466,15 @@ function buildDecorations(
         return false
       }
 
+      if (name === 'Escape') {
+        // 转义节点覆盖「反斜杠 + 被转义字符」：只隐藏反斜杠，保留字符本身。
+        // 注意不能走 hide()——它会把后面的空格一起吞掉（`\ ` 这类转义会整段消失）
+        if (hideAllowed(node.from) && doc.sliceString(node.from, node.from + 1) === '\\') {
+          ranges.push(Decoration.replace({}).range(node.from, node.from + 1))
+        }
+        return false
+      }
+
       if (name === 'InlineCode') {
         const marks = child.getChildren('CodeMark')
         if (marks.length >= 2) {
