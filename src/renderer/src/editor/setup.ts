@@ -28,6 +28,7 @@ import type { SyntaxNode } from '@lezer/common'
 import type { ViewMode } from '@shared/types'
 import { livePreviewExtension, type LiveTheme } from './livePreview'
 import { focusModeExtension, typewriterExtension } from './focus'
+import { tableFromPipeRow, tableRowCursorOffset } from '@renderer/markdown/table-source'
 
 export interface EditorHandlers {
   onChange(doc: string): void
@@ -176,6 +177,48 @@ function codeLineBoundary(view: EditorView, forward: boolean, extend = false): b
   return true
 }
 
+/** 表格分隔行：与原表格判定保持一致（每格都是 :?-+:?） */
+const TABLE_SEP_RE = /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/
+const IN_TABLE_OR_CODE = /^(?:Table|FencedCode|CodeBlock|IndentedCode|HTMLBlock)$/
+
+/**
+ * Typora 式建表：在行尾输入 `|a|b|` 按回车，直接生成表格。
+ * 只在纯段落行、光标在行尾、且下一行还不是分隔行时生效，其余情况交给默认回车行为。
+ */
+function createTableOnEnter(view: EditorView): boolean {
+  const state = view.state
+  const sel = state.selection.main
+  if (!sel.empty) return false
+  const line = state.doc.lineAt(sel.head)
+  if (sel.head !== line.to) return false
+  const source = tableFromPipeRow(line.text)
+  if (!source) return false
+
+  const tree = ensureSyntaxTree(state, sel.head, 50) ?? syntaxTree(state)
+  let node: SyntaxNode | null = tree.resolveInner(sel.head, 1)
+  while (node) {
+    if (IN_TABLE_OR_CODE.test(node.name)) return false
+    node = node.parent
+  }
+  // 已经是表格（下一行是分隔行）就不要再套一层
+  if (line.number < state.doc.lines) {
+    const next = state.doc.line(line.number + 1)
+    if (TABLE_SEP_RE.test(next.text)) return false
+  }
+
+  // 光标落在首格内容末尾，接着输入就是往第一格追加
+  const cursor = Math.min(
+    line.from + tableRowCursorOffset(line.text),
+    line.from + source.indexOf('\n')
+  )
+  view.dispatch({
+    changes: { from: line.from, to: line.to, insert: source },
+    selection: { anchor: cursor },
+    userEvent: 'input'
+  })
+  return true
+}
+
 export function createEditorState(
   doc: string,
   handlers: EditorHandlers,
@@ -231,6 +274,8 @@ export function createEditorState(
           }
         }
       ]),
+      // 建表要排在默认 Enter 之前，命中时才拦截
+      keymap.of([{ key: 'Enter', run: createTableOnEnter }]),
       keymap.of([
         { key: 'End', run: (view) => codeLineBoundary(view, true) },
         { key: 'Shift-End', run: (view) => codeLineBoundary(view, true, true) },

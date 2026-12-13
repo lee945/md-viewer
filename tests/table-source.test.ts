@@ -3,6 +3,8 @@ import {
   applyTableEdit,
   parseTableSource,
   serializeTable,
+  tableFromPipeRow,
+  tableRowCursorOffset,
   type TableData
 } from '@renderer/markdown/table-source'
 
@@ -92,5 +94,49 @@ describe('applyTableEdit', () => {
     expect(applyTableEdit(parsed(), { kind: 'insert-row', index: 9 })).toBeNull()
     expect(applyTableEdit(parsed(), { kind: 'delete-row', index: 5 })).toBeNull()
     expect(applyTableEdit(parsed(), { kind: 'insert-col', index: 9 })).toBeNull()
+  })
+})
+
+describe('tableFromPipeRow（回车建表）', () => {
+  it('两列以上生成表头、分隔行与一个空行', () => {
+    expect(tableFromPipeRow('|a|b|')).toBe(
+      ['| a | b |', '| --- | --- |', '|  |  |'].join('\n')
+    )
+  })
+
+  it('两侧空格与空单元格保留', () => {
+    expect(tableFromPipeRow('| a |  | c |')).toBe(
+      ['| a |  | c |', '| --- | --- | --- |', '|  |  |  |'].join('\n')
+    )
+  })
+
+  it('不足两列、缺竖线、纯分隔行都不算建表', () => {
+    expect(tableFromPipeRow('|a|')).toBeNull()
+    expect(tableFromPipeRow('a|b')).toBeNull()
+    expect(tableFromPipeRow('| --- | --- |')).toBeNull()
+    expect(tableFromPipeRow('普通文本')).toBeNull()
+    expect(tableFromPipeRow('|  |  |')).toBeNull()
+  })
+
+  it('转义竖线留在单元格里', () => {
+    const text = tableFromPipeRow('|a \\| b|c|')
+    expect(text).toContain('| a \\| b | c |')
+    expect(tableFromPipeRow('|a \\| b|c|')).not.toBeNull()
+  })
+})
+
+describe('tableRowCursorOffset（建表后光标落点）', () => {
+  it('落在首格内容末尾', () => {
+    expect(tableRowCursorOffset('|a|b|')).toBe(3)
+    expect(tableRowCursorOffset('| ab | c |')).toBe(4)
+  })
+
+  it('首格为空时落在格子开头', () => {
+    expect(tableRowCursorOffset('|  | b |')).toBe(2)
+  })
+
+  it('转义竖线不切错单元格', () => {
+    // 首格文本是 `a \| b`（6 个字符），落在其后 = 2 + 6
+    expect(tableRowCursorOffset('|a \\| b|c|')).toBe(8)
   })
 })

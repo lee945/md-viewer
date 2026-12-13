@@ -17,6 +17,31 @@ export type TableEdit =
 
 const SEP_CELL = /^\s*:?-+:?\s*$/
 
+/**
+ * 把一行 `|a|b|` 转成完整表格源码（表头 + 分隔行 + 一个空数据行）。
+ * 不像表格行时返回 null：必须以竖线开头和结尾、至少两列、至少有单元格非空。
+ */
+export function tableFromPipeRow(text: string): string | null {
+  const trimmed = text.trim()
+  if (!trimmed.startsWith('|') || !trimmed.endsWith('|')) return null
+  // 至少两个 `|` 才可能是表格（`|a|` 这种单列表不收）
+  if ((trimmed.match(/\|/g) ?? []).length < 3) return null
+  if (/^\s*\|[\s|:-]*\|\s*$/.test(trimmed)) return null
+  const cells = splitRow(trimmed)
+  if (cells.length < 2) return null
+  if (!cells.some((cell) => cell.length > 0)) return null
+  const header = `| ${cells.join(' | ')} |`
+  const sep = `| ${cells.map(() => '---').join(' | ')} |`
+  const empty = `| ${cells.map(() => '').join(' | ')} |`
+  return [header, sep, empty].join('\n')
+}
+
+/** 建表后光标应落的位置：表头首格内容的末尾（`| a |` 里 a 的右侧） */
+export function tableRowCursorOffset(text: string): number {
+  const cells = splitRow(text.trim())
+  return 2 + (cells[0] ?? '').length
+}
+
 /** 按未转义的竖线拆分行；字面量 `\|` 保留在单元格里 */
 function splitRow(line: string): string[] {
   let text = line.trim()
