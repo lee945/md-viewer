@@ -818,6 +818,17 @@ function tableSelectionToMarkdown(
 /** 表格工具条操作后，等组件重建再把焦点放回目标单元格 */
 let pendingTableFocus: { from: number; row: number; col: number } | null = null
 
+/**
+ * 新建表格后把焦点放进首个单元格（由 insertTable 调用）。
+ * 分屏/源码模式下没有表格组件来消费，超时作废，避免之后切回即时渲染时莫名抢焦点。
+ */
+export function requestTableFocus(from: number, row = 0, col = 0): void {
+  pendingTableFocus = { from, row, col }
+  window.setTimeout(() => {
+    if (pendingTableFocus?.from === from) pendingTableFocus = null
+  }, 600)
+}
+
 /** 选区当前所在单元格：row 为视觉行号（表头 0），col 为列号 */
 function selectionCell(table: HTMLTableElement): { row: number; col: number } | null {
   const sel = window.getSelection()

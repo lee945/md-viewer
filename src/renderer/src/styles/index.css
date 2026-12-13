@@ -1457,3 +1457,112 @@ body[data-dragging='true'] {
   opacity: 0.35;
   transition: opacity 0.12s ease;
 }
+
+/* 建表弹层：网格拖选行列数 */
+.table-grid-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+
+.table-grid-panel {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 232px;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 12px;
+  user-select: none;
+}
+
+.table-grid-title {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.table-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 16px);
+  gap: 3px;
+}
+
+.table-grid-cell {
+  appearance: none;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.table-grid-cell.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.table-grid-size {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.table-grid-inputs {
+  display: flex;
+  gap: 10px;
+}
+
+.table-grid-inputs label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.table-grid-inputs input {
+  width: 54px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.table-grid-inputs input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.table-grid-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.table-grid-actions button {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 4px 14px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.table-grid-actions button:hover {
+  background: var(--bg-hover);
+}
+
+.table-grid-actions button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}

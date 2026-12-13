@@ -163,6 +163,7 @@ export interface DesktopAPI {
   ): Promise<IpcResult<FileInfo>>
   setDirty(dirty: boolean): void
   onMenuSaveFile(cb: () => void): () => void
+  onMenuInsertTable(cb: () => void): () => void
   onMenuSetViewMode(cb: (mode: ViewMode) => void): () => void
   onMenuSetImageSaveMode(cb: (mode: ImageSaveMode) => void): () => void
   /** 菜单里切换自动保存间隔（分钟，0 = 关闭） */

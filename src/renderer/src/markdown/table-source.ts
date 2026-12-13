@@ -42,6 +42,54 @@ export function tableRowCursorOffset(text: string): number {
   return 2 + (cells[0] ?? '').length
 }
 
+/** 建表弹层允许的行列范围（含表头行） */
+export const TABLE_INSERT_MAX_ROWS = 50
+export const TABLE_INSERT_MAX_COLS = 20
+
+function clampSize(value: number, max: number): number {
+  if (!Number.isFinite(value)) return 1
+  return Math.min(max, Math.max(1, Math.round(value)))
+}
+
+/** 按行列数生成空表格源码：表头行 + 分隔行 +（rows - 1）个空数据行 */
+export function buildTableSource(rows: number, cols: number): string {
+  const rowCount = clampSize(rows, TABLE_INSERT_MAX_ROWS)
+  const colCount = clampSize(cols, TABLE_INSERT_MAX_COLS)
+  const blank = (): string[] => new Array(colCount).fill('')
+  const data = Array.from({ length: rowCount - 1 }, blank)
+  return serializeTable({ header: blank(), aligns: blank().map(() => '---'), rows: data })
+}
+
+export interface TableInsertPlan {
+  /** 插到选区前的内容（用来和上方段落隔开一个空行） */
+  prefix: string
+  source: string
+  /** 插到选区后的内容（和下方内容隔开） */
+  suffix: string
+  /** 表格首字符在文档里的位置 */
+  tableFrom: number
+  /** 表头首格内容起点的位置（建表后光标放这里） */
+  cellFrom: number
+}
+
+/** 计算在 [from, to) 处插入表格的贴补：只在需要时补空行，别把已有空行叠成两行 */
+export function planTableInsert(
+  doc: string,
+  from: number,
+  to: number,
+  rows: number,
+  cols: number
+): TableInsertPlan {
+  const before = doc.slice(0, from)
+  const after = doc.slice(to)
+  const prefix = before === '' ? '' : before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+  const suffix = after === '' ? '' : after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n'
+  const source = buildTableSource(rows, cols)
+  const tableFrom = from + prefix.length
+  // 空表头只有 `| ` 两个字符，光标落在首格内容位置（下一格前）
+  return { prefix, source, suffix, tableFrom, cellFrom: tableFrom + 2 }
+}
+
 /** 按未转义的竖线拆分行；字面量 `\|` 保留在单元格里 */
 function splitRow(line: string): string[] {
   let text = line.trim()

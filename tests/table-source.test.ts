@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyTableEdit,
+  buildTableSource,
   parseTableSource,
+  planTableInsert,
   serializeTable,
   tableFromPipeRow,
   tableRowCursorOffset,
+  TABLE_INSERT_MAX_COLS,
+  TABLE_INSERT_MAX_ROWS,
   type TableData
 } from '@renderer/markdown/table-source'
 
@@ -138,5 +142,76 @@ describe('tableRowCursorOffset（建表后光标落点）', () => {
   it('转义竖线不切错单元格', () => {
     // 首格文本是 `a \| b`（6 个字符），落在其后 = 2 + 6
     expect(tableRowCursorOffset('|a \\| b|c|')).toBe(8)
+  })
+})
+
+describe('buildTableSource（按行列数建空表）', () => {
+  it('3 行 2 列 = 表头 + 分隔 + 2 个空行', () => {
+    const text = buildTableSource(3, 2)
+    expect(text.split('\n')).toEqual(['|  |  |', '| --- | --- |', '|  |  |', '|  |  |'])
+    const data = parseTableSource(text)
+    expect(data?.header).toEqual(['', ''])
+    expect(data?.aligns).toEqual(['---', '---'])
+    expect(data?.rows).toEqual([
+      ['', ''],
+      ['', '']
+    ])
+  })
+
+  it('1 行 = 只有表头与分隔行', () => {
+    expect(buildTableSource(1, 3).split('\n')).toEqual(['|  |  |  |', '| --- | --- | --- |'])
+  })
+
+  it('行列数被夹到合法范围', () => {
+    expect(buildTableSource(0, 0).split('\n')).toEqual(['|  |', '| --- |'])
+    expect(parseTableSource(buildTableSource(999, 999))).not.toBeNull()
+    expect(parseTableSource(buildTableSource(999, 999))?.header).toHaveLength(TABLE_INSERT_MAX_COLS)
+    expect(Number.isInteger(TABLE_INSERT_MAX_ROWS)).toBe(true)
+  })
+})
+
+describe('planTableInsert（插入位置与空行贴补）', () => {
+  it('空文档：不加空行', () => {
+    const plan = planTableInsert('', 0, 0, 2, 2)
+    expect(plan.prefix).toBe('')
+    expect(plan.suffix).toBe('')
+    expect(plan.tableFrom).toBe(0)
+    expect(plan.cellFrom).toBe(2)
+  })
+
+  it('光标在空行里：与上下段落各隔一个空行，不叠出连续三行', () => {
+    const doc = 'a\n\nb'
+    // 光标在中间那个空行的行首
+    const plan = planTableInsert(doc, 2, 2, 2, 2)
+    expect(plan.prefix).toBe('\n')
+    expect(plan.suffix).toBe('\n')
+    const next = doc.slice(0, 2) + plan.prefix + plan.source + plan.suffix + doc.slice(2)
+    expect(next).toBe('a\n\n|  |  |\n| --- | --- |\n|  |  |\n\nb')
+    expect(next.includes('\n\n\n')).toBe(false)
+    // 表格起点与首格光标跟着前缀走
+    expect(next.slice(plan.tableFrom, plan.tableFrom + 4)).toBe('|  |')
+    expect(plan.cellFrom).toBe(plan.tableFrom + 2)
+  })
+
+  it('夹在段落之间：上下各补一个空行', () => {
+    const doc = 'a\nb'
+    // 光标在 a 行末尾
+    const plan = planTableInsert(doc, 1, 1, 2, 1)
+    expect(plan.prefix).toBe('\n\n')
+    expect(plan.suffix).toBe('\n')
+    const next = doc.slice(0, 1) + plan.prefix + plan.source + plan.suffix + doc.slice(1)
+    expect(next).toBe('a\n\n|  |\n| --- |\n|  |\n\nb')
+    // 表格起点与首格光标跟着前缀走
+    expect(next.slice(plan.tableFrom, plan.tableFrom + 4)).toBe('|  |')
+    expect(plan.cellFrom).toBe(plan.tableFrom + 2)
+  })
+
+  it('选区被表格替换', () => {
+    const doc = 'keep me'
+    const plan = planTableInsert(doc, 0, 4, 1, 1)
+    expect(plan.prefix).toBe('')
+    expect(plan.suffix).toBe('\n\n')
+    const next = plan.prefix + plan.source + plan.suffix + doc.slice(4)
+    expect(next).toBe('|  |\n| --- |\n\n me')
   })
 })

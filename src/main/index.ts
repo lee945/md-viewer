@@ -261,6 +261,7 @@ function refreshMenu(): void {
     openFile: () => mainWindow?.webContents.send(IPC.menuOpenFile),
     openFolder: () => mainWindow?.webContents.send(IPC.menuOpenFolder),
     saveFile: () => mainWindow?.webContents.send(IPC.menuSaveFile),
+    insertTable: () => mainWindow?.webContents.send(IPC.menuInsertTable),
     exportHtml: () => mainWindow?.webContents.send(IPC.menuExportHtml),
     exportPdf: () => mainWindow?.webContents.send(IPC.menuExportPdf),
     setReading: (patch) => mainWindow?.webContents.send(IPC.menuSetReading, patch),

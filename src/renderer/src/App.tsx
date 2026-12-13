@@ -9,7 +9,9 @@ import StatusBar from './components/StatusBar'
 import Preview from './components/Preview'
 import SplitLayout from './components/SplitLayout'
 import Welcome from './components/Welcome'
+import TableGridDialog from './components/TableGridDialog'
 import EditorPane from './editor/EditorPane'
+import { insertTable } from './editor/table-insert'
 import { renderMarkdown } from '@renderer/markdown/render'
 import { buildStandaloneHtml, inlineExportImages, inlineKatexCss, renderMermaidForExport } from './export/exportDoc'
 import { FONT_STACKS } from '@shared/reading'
@@ -36,6 +38,7 @@ export default function App() {
   const bootstrap = useAppStore((s) => s.bootstrap)
   const reading = useReadingStore((s) => s.settings)
   const [external, setExternal] = useState<{ path: string; deleted: boolean } | null>(null)
+  const [grid, setGrid] = useState<{ x: number; y: number } | null>(null)
   const editorViewRef = useRef<EditorView | null>(null)
 
   const handleEditorReady = useCallback((view: EditorView | null) => {
@@ -64,6 +67,32 @@ export default function App() {
     const ok = await state.save(content, { silent: true })
     if (ok) void window.api.clearDraft(path)
     return ok
+  }, [])
+
+  /**
+   * 建表弹层：锚在光标下方；没有光标坐标（滚动出视口等）时退到编辑区左上角。
+   */
+  const openTableGrid = useCallback(() => {
+    const state = useAppStore.getState()
+    const view = editorViewRef.current
+    if (!state.file || !view) {
+      state.setError('先打开一个文档再插入表格')
+      return
+    }
+    const coords = view.coordsAtPos(view.state.selection.main.head)
+    const rect = view.dom.getBoundingClientRect()
+    setGrid(
+      coords
+        ? { x: coords.left, y: coords.bottom + 6 }
+        : { x: rect.left + 48, y: rect.top + 72 }
+    )
+  }, [])
+
+  const pickTable = useCallback((rows: number, cols: number) => {
+    setGrid(null)
+    const view = editorViewRef.current
+    if (!view) return
+    insertTable(view, rows, cols, useAppStore.getState().viewMode === 'split')
   }, [])
 
   // 自动保存：定时静默保存；文件被外部改动或正在保存时跳过，把决定权留给用户
@@ -224,6 +253,9 @@ export default function App() {
     const offSave = window.api.onMenuSaveFile(() => {
       void saveNow()
     })
+    const offInsertTable = window.api.onMenuInsertTable(() => {
+      openTableGrid()
+    })
     const offMode = window.api.onMenuSetViewMode((mode) => {
       useAppStore.getState().setViewMode(mode)
     })
@@ -247,8 +279,9 @@ export default function App() {
       offImageSave()
       offAutoSave()
       offSaveClose()
+      offInsertTable()
     }
-  }, [saveNow])
+  }, [saveNow, openTableGrid])
 
   useEffect(() => {
     const offHtml = window.api.onMenuExportHtml(() => {
@@ -397,6 +430,9 @@ export default function App() {
             丢弃
           </button>
         </div>
+      )}
+      {grid && (
+        <TableGridDialog anchor={grid} onPick={pickTable} onClose={() => setGrid(null)} />
       )}
       <StatusBar />
       {external && (

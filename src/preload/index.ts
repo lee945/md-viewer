@@ -84,6 +84,7 @@ const api: DesktopAPI = {
     ipcRenderer.send(IPC.setDirty, dirty)
   },
   onMenuSaveFile: (cb) => subscribe(IPC.menuSaveFile, () => cb()),
+  onMenuInsertTable: (cb) => subscribe(IPC.menuInsertTable, () => cb()),
   onMenuSetViewMode: (cb) => subscribe<ViewMode>(IPC.menuSetViewMode, cb),
   onMenuSetImageSaveMode: (cb) => subscribe<ImageSaveMode>(IPC.menuSetImageSaveMode, cb),
   onMenuSetAutoSave: (cb) => subscribe<number>(IPC.menuSetAutoSave, cb),

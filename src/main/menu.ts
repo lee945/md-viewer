@@ -18,6 +18,7 @@ interface MenuHandlers {
   openFile(): void
   openFolder(): void
   saveFile(): void
+  insertTable(): void
   exportHtml(): void
   exportPdf(): void
   setReading(patch: Partial<ReadingSettings>): void
@@ -85,6 +86,13 @@ export function buildMenu(handlers: MenuHandlers): void {
         { role: 'copy', label: '复制' },
         { role: 'paste', label: '粘贴' },
         { role: 'selectAll', label: '全选' },
+        { type: 'separator' },
+        {
+          id: 'insert-table',
+          label: '插入表格…',
+          accelerator: 'CmdOrCtrl+Shift+T',
+          click: handlers.insertTable
+        },
         { type: 'separator' },
         {
           label: '图片保存位置',

@@ -26,6 +26,7 @@ export const IPC = {
   readFileSnapshot: 'file:read-snapshot',
   saveFile: 'file:save',
   menuSaveFile: 'menu:save-file',
+  menuInsertTable: 'menu:insert-table',
   setDirty: 'window:set-dirty',
   menuSetViewMode: 'menu:set-view-mode',
   menuSetImageSaveMode: 'menu:set-image-save-mode',
