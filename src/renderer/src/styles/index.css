@@ -911,6 +911,40 @@ body[data-dragging='true'] {
   margin: 0 2px;
   background: var(--border);
 }
+
+/* 行列之间的插入标记：靠近边界时浮出的细条，点一下就地插入 */
+.cm-md-insert {
+  position: absolute;
+  z-index: 4;
+  display: none;
+  cursor: pointer;
+}
+.cm-md-insert.active {
+  display: block;
+}
+.cm-md-insert::after {
+  content: '';
+  position: absolute;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.4;
+  transition: opacity 0.12s;
+}
+.cm-md-insert:hover::after {
+  opacity: 0.9;
+}
+.cm-md-insert-col {
+  width: 9px;
+}
+.cm-md-insert-col::after {
+  inset: 0 4px;
+}
+.cm-md-insert-row {
+  height: 9px;
+}
+.cm-md-insert-row::after {
+  inset: 4px 0;
+}
 /* 代码块编辑态：围栏行隐藏，内容行以代码样式就地编辑。
    底色用半透明，避免盖住 z-index 为负的选区层 */
 .cm-line.cm-md-codeblock-src {

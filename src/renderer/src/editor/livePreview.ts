@@ -292,6 +292,7 @@ function revealOnMousedown(
  */
 class CodeBlockWidget extends WidgetType {
   private wrap: HTMLElement | null = null
+  private view: EditorView | null = null
   constructor(
     private readonly code: string,
     private readonly html: string,
@@ -371,6 +372,15 @@ class CodeBlockWidget extends WidgetType {
     if (next === this.source) return
     view.dispatch({ changes: { from: this.from, to: this.to, insert: next } })
   }
+  /** 组件被拆除时写回还在编辑的代码，避免切模式/换文件丢字（延后一拍，避开 CM 更新过程） */
+  destroy(): void {
+    const view = this.view
+    if (!view) return
+    window.setTimeout(() => {
+      if (!view.dom.isConnected) return
+      this.commit(view)
+    }, 0)
+  }
   /** 切换围栏语言：先把正在编辑的文本写回，再重建围栏行 */
   private setLanguage(view: EditorView, lang: string): void {
     if (!this.rebuildWithLang) return
@@ -446,6 +456,7 @@ class CodeBlockWidget extends WidgetType {
     const wrap = document.createElement('div')
     wrap.className = 'cm-md-block cm-md-rendered markdown-body cm-md-codeblock'
     this.wrap = wrap
+    this.view = view
     const inner = document.createElement('div')
     inner.className = 'code-wrap'
     if (this.lineNumbers) inner.classList.add('code-lines')
@@ -848,6 +859,7 @@ function focusTableCell(table: HTMLTableElement, row: number, col: number): void
 class TableWidget extends WidgetType {
   private wrap: HTMLElement | null = null
   private activeCell: { row: number; col: number } | null = null
+  private view: EditorView | null = null
   constructor(
     private readonly html: string,
     private readonly source: string,
@@ -988,10 +1000,23 @@ class TableWidget extends WidgetType {
       btn.classList.toggle('active', btn.dataset.align === current)
     }
   }
+  /**
+   * 组件被拆除（切显示模式 / 换文件 / 上方有增删）时把还在编辑的单元格写回，
+   * 否则「在单元格里打字后点菜单切模式」会丢字。延后一拍执行，避免在 CM 更新过程中 dispatch。
+   */
+  destroy(): void {
+    const view = this.view
+    if (!view) return
+    window.setTimeout(() => {
+      if (!view.dom.isConnected) return
+      this.commit(view)
+    }, 0)
+  }
   toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('div')
     wrap.className = 'cm-md-block cm-md-rendered markdown-body cm-md-table'
     wrap.innerHTML = this.html
+    this.view = view
     this.wrap = wrap
     const table = wrap.querySelector('table') as HTMLTableElement | null
     if (!table) return wrap
@@ -1036,6 +1061,101 @@ class TableWidget extends WidgetType {
       }
     }
     placeBar()
+    // 行列之间的插入标记：鼠标靠近行/列边界时浮出细条，点一下就地插入
+    const colMark = document.createElement('div')
+    colMark.className = 'cm-md-insert cm-md-insert-col'
+    colMark.title = '在此插入列'
+    const rowMark = document.createElement('div')
+    rowMark.className = 'cm-md-insert cm-md-insert-row'
+    rowMark.title = '在此插入行'
+    wrap.append(colMark, rowMark)
+    let hoverCol = -1
+    let hoverRow = -1
+    const EDGE = 5
+    wrap.addEventListener('mousemove', (event) => {
+      if (!table.isConnected) return
+      const tableRect = table.getBoundingClientRect()
+      const wrapRect = wrap.getBoundingClientRect()
+      const header = table.rows[0]
+      // 列的候选边界：第一列左缘 + 每列右缘
+      let bestCol = -1
+      let bestColX = 0
+      let bestColDist = EDGE + 1
+      if (header) {
+        for (let i = 0; i <= header.cells.length; i++) {
+          const edge =
+            i === 0
+              ? header.cells[0].getBoundingClientRect().left
+              : header.cells[i - 1].getBoundingClientRect().right
+          const dist = Math.abs(event.clientX - edge)
+          if (dist < bestColDist) {
+            bestColDist = dist
+            bestCol = i
+            bestColX = edge
+          }
+        }
+      }
+      // 行的候选边界：第 0 行以下才有意义（表头上方塞行会顶掉表头）
+      let bestRow = -1
+      let bestRowY = 0
+      let bestRowDist = EDGE + 1
+      for (let r = 0; r < table.rows.length; r++) {
+        const edge = table.rows[r].getBoundingClientRect().bottom
+        const dist = Math.abs(event.clientY - edge)
+        if (dist < bestRowDist) {
+          bestRowDist = dist
+          bestRow = r
+          bestRowY = edge
+        }
+      }
+
+      hoverCol = bestColDist <= EDGE ? bestCol : -1
+      hoverRow = bestRowDist <= EDGE ? bestRow : -1
+
+      if (hoverCol >= 0) {
+        colMark.classList.add('active')
+        colMark.style.left = `${Math.round(bestColX - wrapRect.left - 4)}px`
+        colMark.style.top = `${Math.round(tableRect.top - wrapRect.top)}px`
+        colMark.style.height = `${Math.round(tableRect.height)}px`
+      } else {
+        colMark.classList.remove('active')
+      }
+      if (hoverRow >= 0) {
+        rowMark.classList.add('active')
+        rowMark.style.top = `${Math.round(bestRowY - wrapRect.top - 4)}px`
+        rowMark.style.left = `${Math.round(tableRect.left - wrapRect.left)}px`
+        rowMark.style.width = `${Math.round(tableRect.width)}px`
+      } else {
+        rowMark.classList.remove('active')
+      }
+    })
+    wrap.addEventListener('mouseleave', () => {
+      hoverCol = -1
+      hoverRow = -1
+      colMark.classList.remove('active')
+      rowMark.classList.remove('active')
+    })
+    colMark.addEventListener('mousedown', (event) => event.preventDefault())
+    rowMark.addEventListener('mousedown', (event) => event.preventDefault())
+    colMark.addEventListener('click', () => {
+      if (hoverCol < 0) return
+      const cell = this.activeCell ?? selectionCell(table)
+      this.applyEdit(
+        view,
+        { kind: 'insert-col', index: hoverCol },
+        { row: cell?.row ?? 0, col: hoverCol }
+      )
+    })
+    rowMark.addEventListener('click', () => {
+      if (hoverRow < 0) return
+      const cell = this.activeCell ?? selectionCell(table)
+      // 边界在第 r 行下方 = 数据行索引 r（含表头行下方那一档）
+      this.applyEdit(
+        view,
+        { kind: 'insert-row', index: hoverRow },
+        { row: hoverRow + 1, col: cell?.col ?? 0 }
+      )
+    })
     wrap.addEventListener('focusin', () => {
       wrap.classList.add('cm-md-table-active')
       placeBar()
