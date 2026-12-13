@@ -101,6 +101,63 @@ describe('applyTableEdit', () => {
   })
 })
 
+describe('applyTableEdit 行列换位（拖拽）', () => {
+  const THREE = '| A | B |\n| :--- | ---: |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |'
+
+  it('把第一行拖到最后（边界 3）', () => {
+    const next = applyTableEdit(parsed(THREE), { kind: 'move-row', from: 0, to: 3 })
+    expect(next?.rows).toEqual([
+      ['3', '4'],
+      ['5', '6'],
+      ['1', '2']
+    ])
+  })
+
+  it('把最后一行拖到最前（边界 0），表头不动', () => {
+    const next = applyTableEdit(parsed(THREE), { kind: 'move-row', from: 2, to: 0 })
+    expect(next?.header).toEqual(['A', 'B'])
+    expect(next?.aligns).toEqual([':---', '---:'])
+    expect(next?.rows).toEqual([
+      ['5', '6'],
+      ['1', '2'],
+      ['3', '4']
+    ])
+  })
+
+  it('往下拖一行（边界 2 = 越过下一行）', () => {
+    const next = applyTableEdit(parsed(THREE), { kind: 'move-row', from: 0, to: 2 })
+    expect(next?.rows.map((r) => r[0])).toEqual(['3', '1', '5'])
+  })
+
+  it('移到自己原位或紧邻边界不产生改动', () => {
+    expect(applyTableEdit(parsed(THREE), { kind: 'move-row', from: 1, to: 1 })).toBeNull()
+    expect(applyTableEdit(parsed(THREE), { kind: 'move-row', from: 1, to: 2 })).toBeNull()
+  })
+
+  it('行列换位越界返回 null', () => {
+    expect(applyTableEdit(parsed(THREE), { kind: 'move-row', from: 3, to: 0 })).toBeNull()
+    expect(applyTableEdit(parsed(THREE), { kind: 'move-row', from: 0, to: 4 })).toBeNull()
+    expect(applyTableEdit(parsed(THREE), { kind: 'move-col', from: 2, to: 0 })).toBeNull()
+  })
+
+  it('列换位时表头、对齐标记、每行数据一起走', () => {
+    const next = applyTableEdit(parsed(THREE), { kind: 'move-col', from: 0, to: 2 })
+    expect(next?.header).toEqual(['B', 'A'])
+    expect(next?.aligns).toEqual(['---:', ':---'])
+    expect(next?.rows).toEqual([
+      ['2', '1'],
+      ['4', '3'],
+      ['6', '5']
+    ])
+  })
+
+  it('列换位后序列化能正常读回', () => {
+    const next = applyTableEdit(parsed(THREE), { kind: 'move-col', from: 1, to: 0 })
+    const text = serializeTable(next as TableData)
+    expect(parseTableSource(text)).toEqual(next)
+  })
+})
+
 describe('tableFromPipeRow（回车建表）', () => {
   it('两列以上生成表头、分隔行与一个空行', () => {
     expect(tableFromPipeRow('|a|b|')).toBe(

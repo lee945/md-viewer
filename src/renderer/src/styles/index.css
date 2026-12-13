@@ -945,6 +945,84 @@ body[data-dragging='true'] {
 .cm-md-insert-row::after {
   inset: 4px 0;
 }
+
+/* 行拖拽换位：悬停表格左缘露出手柄，按住上下拖动整行 */
+.cm-md-row-handle {
+  position: absolute;
+  z-index: 6;
+  width: 7px;
+  border-radius: 3px;
+  background: var(--text-muted);
+  opacity: 0;
+  /* 不悬停时不参与命中测试，否则表格左边缘的点击会被它吃掉（放不了光标） */
+  pointer-events: none;
+  transition: opacity 0.12s;
+  cursor: grab;
+  touch-action: none;
+}
+.cm-md-row-hover .cm-md-row-handle {
+  opacity: 0.3;
+  pointer-events: auto;
+}
+.cm-md-row-hover .cm-md-row-handle:hover {
+  opacity: 0.85;
+}
+.cm-md-row-dragging {
+  user-select: none;
+}
+.cm-md-row-dragging .cm-md-row-handle {
+  opacity: 0.3;
+  cursor: grabbing;
+}
+.cm-md-row-moving {
+  opacity: 0.4;
+}
+.cm-md-drop-line {
+  position: absolute;
+  z-index: 6;
+  display: none;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.cm-md-drop-line.active {
+  display: block;
+}
+.cm-md-drop-line-col {
+  width: 2px;
+}
+
+/* 列拖拽换位：悬停表头顶部露出手柄，按住左右拖动整列 */
+.cm-md-col-handle {
+  position: absolute;
+  z-index: 6;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--text-muted);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+  cursor: grab;
+  touch-action: none;
+}
+.cm-md-col-hover .cm-md-col-handle {
+  opacity: 0.3;
+  pointer-events: auto;
+}
+.cm-md-col-hover .cm-md-col-handle:hover {
+  opacity: 0.85;
+}
+.cm-md-col-dragging {
+  user-select: none;
+}
+.cm-md-col-dragging .cm-md-col-handle {
+  opacity: 0.3;
+  cursor: grabbing;
+}
+.cm-md-col-moving {
+  opacity: 0.4;
+}
 /* 代码块编辑态：围栏行隐藏，内容行以代码样式就地编辑。
    底色用半透明，避免盖住 z-index 为负的选区层 */
 .cm-line.cm-md-codeblock-src {

@@ -14,6 +14,10 @@ export type TableEdit =
   | { kind: 'insert-col'; index: number }
   | { kind: 'delete-col'; index: number }
   | { kind: 'align'; columns: number[]; align: TableAlign }
+  /** 把数据行 from 移到插入边界 to（边界按移动前的坐标算，0..rows.length） */
+  | { kind: 'move-row'; from: number; to: number }
+  /** 把列 from 移到插入边界 to（0..header.length） */
+  | { kind: 'move-col'; from: number; to: number }
 
 const SEP_CELL = /^\s*:?-+:?\s*$/
 
@@ -195,6 +199,30 @@ export function applyTableEdit(data: TableData, edit: TableEdit): TableData | nu
         changed = true
       }
       return changed ? next : null
+    }
+    case 'move-row': {
+      const count = next.rows.length
+      if (edit.from < 0 || edit.from >= count) return null
+      if (edit.to < 0 || edit.to > count) return null
+      // 移到自己原来的位置或紧邻的下一个边界都是原地不动
+      if (edit.to === edit.from || edit.to === edit.from + 1) return null
+      const [row] = next.rows.splice(edit.from, 1)
+      next.rows.splice(edit.to > edit.from ? edit.to - 1 : edit.to, 0, row)
+      return next
+    }
+    case 'move-col': {
+      if (edit.from < 0 || edit.from >= cols) return null
+      if (edit.to < 0 || edit.to > cols) return null
+      if (edit.to === edit.from || edit.to === edit.from + 1) return null
+      const target = edit.to > edit.from ? edit.to - 1 : edit.to
+      const dragCell = (cells: string[]): void => {
+        const [value] = cells.splice(edit.from, 1)
+        cells.splice(target, 0, value)
+      }
+      dragCell(next.header)
+      dragCell(next.aligns)
+      for (const row of next.rows) dragCell(row)
+      return next
     }
   }
 }

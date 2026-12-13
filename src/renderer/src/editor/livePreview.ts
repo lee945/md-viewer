@@ -1072,6 +1072,213 @@ class TableWidget extends WidgetType {
       }
     }
     placeBar()
+    // 行拖拽换位：悬停表格左缘浮出手柄，按住上下拖动整行（表头固定在顶部，不能拖）
+    let rowDrag: { from: number; to: number; pointerId: number } | null = null
+    const rowHandles: HTMLElement[] = []
+    const rowDragLine = document.createElement('div')
+    rowDragLine.className = 'cm-md-drop-line'
+    // 收窄后的引用：闭包里直接用 table 会丢非空收窄，也拿不到 this
+    const tbl = table
+    const widget = this
+    /** 边界 = 视觉行 visualRow 的下沿（table.rows 里第 0 行是表头） */
+    const rowBoundaryY = (visualRow: number): number =>
+      tbl.rows[Math.min(visualRow, tbl.rows.length - 1)].getBoundingClientRect().bottom
+    const layoutRowHandles = (): void => {
+      const tableRect = tbl.getBoundingClientRect()
+      const wrapRect = wrap.getBoundingClientRect()
+      // 表格左边有空位就放在表格外侧，没有就压进左边缘（至少还看得见）
+      const left = Math.max(0, tableRect.left - wrapRect.left - 15)
+      for (const handle of rowHandles) {
+        const row = tbl.rows[Number(handle.dataset['row'])]
+        if (!row) continue
+        const rect = row.getBoundingClientRect()
+        const height = Math.max(8, Math.min(12, rect.height - 8))
+        handle.style.left = `${Math.round(left)}px`
+        handle.style.top = `${Math.round(rect.top - wrapRect.top + (rect.height - height) / 2)}px`
+        handle.style.height = `${Math.round(height)}px`
+      }
+    }
+    const updateRowDrop = (clientY: number): void => {
+      if (!rowDrag) return
+      let boundary = 0
+      for (let r = 0; r < tbl.rows.length; r++) {
+        const rect = tbl.rows[r].getBoundingClientRect()
+        if (clientY > rect.top + rect.height / 2) boundary = r + 1
+      }
+      // 最多落到最后一行下方：边界 index 与数据行插入位置一一对应（0..rows.length-1）
+      boundary = Math.min(boundary, tbl.rows.length - 1)
+      rowDrag.to = boundary
+      const tableRect = tbl.getBoundingClientRect()
+      const wrapRect = wrap.getBoundingClientRect()
+      rowDragLine.style.left = `${Math.round(tableRect.left - wrapRect.left)}px`
+      rowDragLine.style.width = `${Math.round(tableRect.width)}px`
+      rowDragLine.style.top = `${Math.round(rowBoundaryY(boundary) - wrapRect.top - 1)}px`
+      const noop = boundary === rowDrag.from || boundary === rowDrag.from + 1
+      rowDragLine.classList.toggle('active', !noop)
+    }
+    function endRowDrag(commit: boolean): void {
+      if (!rowDrag) return
+      const { from, to } = rowDrag
+      rowDrag = null
+      window.removeEventListener('keydown', onRowDragKey, true)
+      wrap.classList.remove('cm-md-row-dragging')
+      rowDragLine.classList.remove('active')
+      for (const row of Array.from(tbl.rows)) row.classList.remove('cm-md-row-moving')
+      if (!commit) return
+      if (to === from || to === from + 1) return
+      const movedTo = to > from ? to - 1 : to
+      // 焦点落到换位后的那一行（视觉行号 = 数据行号 + 1）
+      widget.applyEdit(
+        view,
+        { kind: 'move-row', from, to },
+        { row: movedTo + 1, col: widget.activeCell?.col ?? 0 }
+      )
+    }
+    function onRowDragKey(event: KeyboardEvent): void {
+      if (!rowDrag) {
+        window.removeEventListener('keydown', onRowDragKey, true)
+        return
+      }
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      endRowDrag(false)
+    }
+    const startRowDrag = (event: PointerEvent, visualRow: number): void => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      rowDrag = { from: visualRow - 1, to: visualRow - 1, pointerId: event.pointerId }
+      ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+      wrap.classList.add('cm-md-row-dragging', 'cm-md-row-hover')
+      table.rows[visualRow]?.classList.add('cm-md-row-moving')
+      layoutRowHandles()
+      updateRowDrop(event.clientY)
+      window.addEventListener('keydown', onRowDragKey, true)
+    }
+    // 至少要有两行数据才谈得上换位
+    if (tbl.rows.length >= 3) {
+      for (let r = 1; r < tbl.rows.length; r++) {
+        const handle = document.createElement('div')
+        handle.className = 'cm-md-row-handle'
+        handle.title = '拖动整行换位（Esc 取消）'
+        handle.dataset['row'] = String(r)
+        handle.addEventListener('pointerdown', (event) => startRowDrag(event, r))
+        handle.addEventListener('pointermove', (event) => {
+          if (rowDrag && rowDrag.pointerId === event.pointerId) updateRowDrop(event.clientY)
+        })
+        handle.addEventListener('pointerup', (event) => {
+          if (rowDrag && rowDrag.pointerId === event.pointerId) endRowDrag(true)
+        })
+        handle.addEventListener('pointercancel', () => endRowDrag(false))
+        rowHandles.push(handle)
+        wrap.append(handle)
+      }
+      wrap.append(rowDragLine)
+      layoutRowHandles()
+    }
+    // 列拖拽换位：悬停表头顶部露出手柄，按住左右拖动整列（表头文字跟着走）
+    let colDrag: { from: number; to: number; pointerId: number } | null = null
+    const colHandles: HTMLElement[] = []
+    const colDragLine = document.createElement('div')
+    colDragLine.className = 'cm-md-drop-line cm-md-drop-line-col'
+    const layoutColHandles = (): void => {
+      const wrapRect = wrap.getBoundingClientRect()
+      const header = tbl.rows[0]
+      if (!header) return
+      for (const handle of colHandles) {
+        const cell = header.cells[Number(handle.dataset['col'])]
+        if (!cell) continue
+        const rect = cell.getBoundingClientRect()
+        const width = Math.max(10, Math.min(26, rect.width - 8))
+        handle.style.width = `${Math.round(width)}px`
+        handle.style.left = `${Math.round(rect.left - wrapRect.left + (rect.width - width) / 2)}px`
+        handle.style.top = `${Math.round(rect.top - wrapRect.top + 1)}px`
+      }
+    }
+    const updateColDrop = (clientX: number): void => {
+      if (!colDrag) return
+      const header = tbl.rows[0]
+      if (!header) return
+      let boundary = 0
+      for (let c = 0; c < header.cells.length; c++) {
+        const rect = header.cells[c].getBoundingClientRect()
+        if (clientX > rect.left + rect.width / 2) boundary = c + 1
+      }
+      boundary = Math.min(boundary, header.cells.length)
+      colDrag.to = boundary
+      const tableRect = tbl.getBoundingClientRect()
+      const wrapRect = wrap.getBoundingClientRect()
+      // 落到最右边界时贴着表格右缘画线
+      const edge =
+        boundary >= header.cells.length
+          ? tableRect.right
+          : header.cells[boundary].getBoundingClientRect().left
+      colDragLine.style.left = `${Math.round(edge - wrapRect.left - 1)}px`
+      colDragLine.style.top = `${Math.round(tableRect.top - wrapRect.top)}px`
+      colDragLine.style.height = `${Math.round(tableRect.height)}px`
+      const noop = boundary === colDrag.from || boundary === colDrag.from + 1
+      colDragLine.classList.toggle('active', !noop)
+    }
+    function endColDrag(commit: boolean): void {
+      if (!colDrag) return
+      const { from, to } = colDrag
+      colDrag = null
+      window.removeEventListener('keydown', onColDragKey, true)
+      wrap.classList.remove('cm-md-col-dragging')
+      colDragLine.classList.remove('active')
+      for (const row of Array.from(tbl.rows)) {
+        row.cells[from]?.classList.remove('cm-md-col-moving')
+      }
+      if (!commit) return
+      if (to === from || to === from + 1) return
+      const movedTo = to > from ? to - 1 : to
+      widget.applyEdit(
+        view,
+        { kind: 'move-col', from, to },
+        { row: 0, col: movedTo }
+      )
+    }
+    function onColDragKey(event: KeyboardEvent): void {
+      if (!colDrag) {
+        window.removeEventListener('keydown', onColDragKey, true)
+        return
+      }
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      endColDrag(false)
+    }
+    const startColDrag = (event: PointerEvent, col: number): void => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      colDrag = { from: col, to: col, pointerId: event.pointerId }
+      ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+      wrap.classList.add('cm-md-col-dragging', 'cm-md-col-hover')
+      for (const row of Array.from(tbl.rows)) row.cells[col]?.classList.add('cm-md-col-moving')
+      layoutColHandles()
+      updateColDrop(event.clientX)
+      window.addEventListener('keydown', onColDragKey, true)
+    }
+    if ((tbl.rows[0]?.cells.length ?? 0) >= 2) {
+      for (let c = 0; c < tbl.rows[0].cells.length; c++) {
+        const handle = document.createElement('div')
+        handle.className = 'cm-md-col-handle'
+        handle.title = '拖动整列换位（Esc 取消）'
+        handle.dataset['col'] = String(c)
+        handle.addEventListener('pointerdown', (event) => startColDrag(event, c))
+        handle.addEventListener('pointermove', (event) => {
+          if (colDrag && colDrag.pointerId === event.pointerId) updateColDrop(event.clientX)
+        })
+        handle.addEventListener('pointerup', (event) => {
+          if (colDrag && colDrag.pointerId === event.pointerId) endColDrag(true)
+        })
+        handle.addEventListener('pointercancel', () => endColDrag(false))
+        colHandles.push(handle)
+        wrap.append(handle)
+      }
+      wrap.append(colDragLine)
+      layoutColHandles()
+    }
     // 行列之间的插入标记：鼠标靠近行/列边界时浮出细条，点一下就地插入
     const colMark = document.createElement('div')
     colMark.className = 'cm-md-insert cm-md-insert-col'
@@ -1087,6 +1294,31 @@ class TableWidget extends WidgetType {
       if (!table.isConnected) return
       const tableRect = table.getBoundingClientRect()
       const wrapRect = wrap.getBoundingClientRect()
+      // 左缘悬停区：露出整行拖拽手柄；拖动期间不再显示插入标记
+      const nearLeft = event.clientX >= tableRect.left - 20 && event.clientX <= tableRect.left + 2
+      const inRows = event.clientY >= tableRect.top && event.clientY <= tableRect.bottom
+      if (rowDrag || (nearLeft && inRows)) {
+        wrap.classList.add('cm-md-row-hover')
+        layoutRowHandles()
+      } else {
+        wrap.classList.remove('cm-md-row-hover')
+      }
+      if (rowDrag) return
+      // 表头顶部一条窄区：露出整列拖拽手柄
+      const headerRow = tbl.rows[0]
+      const headerTop = headerRow ? headerRow.getBoundingClientRect().top : tableRect.top
+      const overHeaderTop =
+        event.clientX >= tableRect.left &&
+        event.clientX <= tableRect.right &&
+        event.clientY >= headerTop - 4 &&
+        event.clientY <= headerTop + 12
+      if (colDrag || overHeaderTop) {
+        wrap.classList.add('cm-md-col-hover')
+        layoutColHandles()
+      } else {
+        wrap.classList.remove('cm-md-col-hover')
+      }
+      if (colDrag) return
       const header = table.rows[0]
       // 列的候选边界：第一列左缘 + 每列右缘
       let bestCol = -1
@@ -1120,7 +1352,7 @@ class TableWidget extends WidgetType {
         }
       }
 
-      hoverCol = bestColDist <= EDGE ? bestCol : -1
+      hoverCol = bestColDist <= EDGE && !overHeaderTop ? bestCol : -1
       hoverRow = bestRowDist <= EDGE ? bestRow : -1
 
       if (hoverCol >= 0) {
@@ -1145,6 +1377,7 @@ class TableWidget extends WidgetType {
       hoverRow = -1
       colMark.classList.remove('active')
       rowMark.classList.remove('active')
+      if (!rowDrag) wrap.classList.remove('cm-md-row-hover')
     })
     colMark.addEventListener('mousedown', (event) => event.preventDefault())
     rowMark.addEventListener('mousedown', (event) => event.preventDefault())
