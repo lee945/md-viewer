@@ -195,6 +195,12 @@ export interface DesktopAPI {
   saveImageBuffer(data: Uint8Array, mime: string, docPath: string): Promise<IpcResult<string>>
   /** 读取本地图片为 data URL（导出时内联图片用） */
   readAssetDataUrl(path: string): Promise<IpcResult<string>>
+  /** 复制图片位图到剪贴板（本地 / md-asset / 远程 / data URL 都可以） */
+  copyImage(src: string): Promise<IpcResult<{ width: number; height: number }>>
+  /** 图片另存为，保持原始编码；用户取消时 data 为 null */
+  saveImageAs(src: string): Promise<IpcResult<{ path: string } | null>>
+  /** 在资源管理器中定位图片文件（远程/内嵌图片忽略） */
+  revealImage(src: string): void
   /** 保存导出的 HTML；用户取消时 data 为 null */
   exportHtml(defaultPath: string, html: string): Promise<IpcResult<{ path: string } | null>>
   /** 打印为 PDF 并保存；用户取消时 data 为 null */

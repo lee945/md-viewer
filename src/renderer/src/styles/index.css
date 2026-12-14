@@ -1401,24 +1401,203 @@ body[data-dragging='true'] {
   transform-origin: left center;
 }
 
-.zoom-overlay {
+/* 图片：单击选中（Ctrl+C 复制原图），双击打开全屏查看器 */
+.markdown-body img,
+.cm-md-image img,
+.cm-md-image-block img {
+  cursor: zoom-in;
+}
+
+img.img-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* 全屏图片查看器：滚轮以光标为中心缩放、拖动平移 */
+.img-viewer {
   position: fixed;
   inset: 0;
   z-index: 1000;
+  background: rgba(8, 8, 10, 0.94);
+  user-select: none;
+}
+
+.img-viewer-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.img-viewer.is-dragging .img-viewer-stage {
+  cursor: grabbing;
+}
+
+.img-viewer-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  max-height: none;
+  transform-origin: 0 0;
+  will-change: transform;
+  border-radius: 2px;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
+}
+
+.img-viewer-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  color: #f5f5f5;
+  font-size: 12px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent);
+}
+
+.img-viewer-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.img-viewer-size {
+  margin-left: 10px;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.img-viewer-toolbar {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(24, 24, 28, 0.86);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  color: #f0f0f0;
+}
+
+.img-viewer-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 12px;
+  min-width: 30px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.img-viewer-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.img-viewer-zoom {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.img-viewer-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.img-viewer-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  text-align: center;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+}
+
+/* 同一文档里的上一张 / 下一张 */
+.img-viewer-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.85);
-  cursor: zoom-out;
+  width: 44px;
+  height: 64px;
+  padding: 0 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(24, 24, 28, 0.55);
+  color: #f0f0f0;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.zoom-overlay img {
-  max-width: 90vw;
-  max-height: 90vh;
-  border-radius: 6px;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
-  cursor: default;
+.img-viewer-nav:hover {
+  background: rgba(58, 58, 66, 0.9);
+}
+
+.img-viewer-nav.prev {
+  left: 16px;
+}
+
+.img-viewer-nav.next {
+  right: 16px;
+}
+
+.img-viewer-count {
+  position: absolute;
+  right: 16px;
+  bottom: 22px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(24, 24, 28, 0.75);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+html.img-viewer-open,
+html.img-viewer-open body {
+  overflow: hidden;
+}
+
+.img-menu {
+  z-index: 1500;
+}
+
+/* 图片操作的轻提示（复制成功等） */
+.toast-info {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 1200;
+  max-width: 80vw;
+  padding: 9px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 13px;
 }
 
 /* 底部状态栏：字数统计 + 专注 / 打字机模式开关 */

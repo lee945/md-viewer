@@ -27,6 +27,8 @@ import {
 } from '@renderer/markdown/table-source'
 import katex from 'katex'
 import { renderMermaidSvg, mermaidErrorMessage } from '@renderer/markdown/mermaid'
+import { openImageMenu } from '@renderer/stores/image.store'
+import { openImage } from '@renderer/image/actions'
 
 export type LiveMode = 'ir' | 'wysiwyg'
 
@@ -95,6 +97,29 @@ function fillImage(wrap: HTMLElement, src: string, alt: string): void {
   img.src = src
   // md-asset 自定义协议下 Chromium 的懒加载不会真正发起请求，只对远程图片启用
   if (/^https?:/i.test(src)) img.loading = 'lazy'
+
+  // 看大图：双击 / Ctrl+点击（Ctrl+点击先于 widget 的 mousedown 拦下来，不会跳源码）
+  img.addEventListener('dblclick', (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    openImage({ src, alt })
+  })
+  img.addEventListener(
+    'mousedown',
+    (event) => {
+      if (event.button !== 0 || !(event.ctrlKey || event.metaKey)) return
+      event.preventDefault()
+      event.stopPropagation()
+      openImage({ src, alt })
+    },
+    true
+  )
+  img.addEventListener('contextmenu', (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    openImageMenu({ src, alt, x: event.clientX, y: event.clientY })
+  })
+
   wrap.appendChild(img)
   if (img.complete && img.naturalWidth === 0) markBroken()
   else img.addEventListener('error', markBroken, { once: true })
@@ -123,8 +148,9 @@ class ImageWidget extends WidgetType {
     const wrap = document.createElement('span')
     wrap.className = 'cm-md-image'
     fillImage(wrap, this.src, this.alt)
-    // ir 模式选中整段源码（即刻看到带选区的源码行）；wysiwyg 只落光标，避免整图被选区方框罩住
+    // ir 模式选中整段源码（即刻看到带选区的源码行，Ctrl+C 复制的是图片位图）；wysiwyg 只落光标，避免整图被选区方框罩住
     wrap.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return
       event.preventDefault()
       view.dispatch({
         selection:
@@ -132,6 +158,9 @@ class ImageWidget extends WidgetType {
         scrollIntoView: true,
         userEvent: 'select'
       })
+      // preventDefault 会挡掉默认聚焦，widget 本身又是 contenteditable=false，
+      // 点完浏览器会把焦点还给 body；下一拍再聚焦，点完图片才能直接打字 / Ctrl+C
+      window.setTimeout(() => view.focus(), 0)
     })
     return wrap
   }
@@ -141,17 +170,34 @@ class ImageWidget extends WidgetType {
 class ImageBlockWidget extends WidgetType {
   constructor(
     private readonly src: string,
-    private readonly alt: string
+    private readonly alt: string,
+    private readonly pos: number,
+    private readonly end: number
   ) {
     super()
   }
   eq(other: ImageBlockWidget): boolean {
-    return other.src === this.src && other.alt === this.alt
+    return (
+      other.src === this.src &&
+      other.alt === this.alt &&
+      other.pos === this.pos &&
+      other.end === this.end
+    )
   }
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('div')
     wrap.className = 'cm-md-image-block'
     fillImage(wrap, this.src, this.alt)
+    // 点块预览同样选中源码，Ctrl+C 复制图片位图
+    wrap.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      view.dispatch({
+        selection: { anchor: this.pos, head: this.end },
+        userEvent: 'select'
+      })
+      window.setTimeout(() => view.focus(), 0)
+    })
     return wrap
   }
 }
@@ -1992,7 +2038,7 @@ function addImagePreviews(
         const alt = marks.length >= 2 ? doc.sliceString(marks[0].to, marks[1].from) : ''
         ranges.push(
           Decoration.widget({
-            widget: new ImageBlockWidget(src, alt),
+            widget: new ImageBlockWidget(src, alt, node.from, node.to),
             block: true,
             side: 1
           }).range(line.to)

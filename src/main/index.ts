@@ -16,6 +16,7 @@ import { normalizeReading, READING_DEFAULTS } from '../shared/reading'
 import { normalizePreset } from '../shared/themes'
 import { buildMenu } from './menu'
 import { registerAssetProtocol } from './services/assets'
+import { copyImageToClipboard, revealImage, saveImageAs } from './services/imageClip'
 import { findMarkdownArg } from './services/argv'
 import { listDirectory } from './services/dir'
 import { createEntry, renameEntry } from './services/fileops'
@@ -882,6 +883,32 @@ function registerIpc(): void {
       }
     }
   )
+
+  ipcMain.handle(IPC.imageCopy, async (event, src: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (typeof src !== 'string' || src.length === 0) return { ok: false, error: '无效的图片地址' }
+    try {
+      return { ok: true, data: await copyImageToClipboard(src) }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.handle(IPC.imageSaveAs, async (event, src: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
+    if (typeof src !== 'string' || src.length === 0) return { ok: false, error: '无效的图片地址' }
+    try {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+      return { ok: true, data: await saveImageAs(src, win) }
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  ipcMain.on(IPC.imageReveal, (event, src: unknown) => {
+    if (!isTrusted(event)) return
+    if (typeof src === 'string') revealImage(src)
+  })
 
   ipcMain.on(IPC.setTheme, (_event, theme: ColorScheme) => {
     nativeTheme.themeSource = theme === 'dark' ? 'dark' : 'light'

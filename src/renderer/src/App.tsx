@@ -10,7 +10,16 @@ import Preview from './components/Preview'
 import SplitLayout from './components/SplitLayout'
 import Welcome from './components/Welcome'
 import TableGridDialog from './components/TableGridDialog'
+import ImageViewer from './components/ImageViewer'
+import ImageMenu from './components/ImageMenu'
 import EditorPane from './editor/EditorPane'
+import {
+  installImageActions,
+  registerEditorImageGetter,
+  registerImageDoc
+} from './image/actions'
+import { imageAtSelection } from './editor/image-at'
+import { useImageStore } from './stores/image.store'
 import { insertTable } from './editor/table-insert'
 import { renderMarkdown } from '@renderer/markdown/render'
 import { buildStandaloneHtml, inlineExportImages, inlineKatexCss, renderMermaidForExport } from './export/exportDoc'
@@ -50,6 +59,7 @@ export default function App() {
   const customThemeCss = useAppStore((s) => s.customThemeCss)
   const customTheme = useAppStore((s) => s.customTheme)
   const restoreTabs = useAppStore((s) => s.restoreTabs)
+  const notice = useImageStore((s) => s.notice)
   const [external, setExternal] = useState<{ path: string; deleted: boolean } | null>(null)
   const [grid, setGrid] = useState<{ x: number; y: number } | null>(null)
   const editorViewRef = useRef<EditorView | null>(null)
@@ -286,6 +296,24 @@ export default function App() {
     return () => registerContentGetter(null)
   }, [])
 
+  // 图片：选中 + Ctrl+C 复制位图（跨预览与编辑器）
+  useEffect(() => {
+    registerImageDoc(() => {
+      const state = useAppStore.getState()
+      return state.file ? { path: state.file.path, content: state.file.content } : null
+    })
+    registerEditorImageGetter(() => {
+      const view = editorViewRef.current
+      const path = useAppStore.getState().file?.path ?? null
+      return view && path ? imageAtSelection(view.state, path) : null
+    })
+    const uninstall = installImageActions()
+    return () => {
+      uninstall()
+      registerEditorImageGetter(null)
+    }
+  }, [])
+
   useEffect(() => {
     const offReading = window.api.onMenuSetReading((patch) => {
       useReadingStore.getState().setReading(patch)
@@ -491,6 +519,13 @@ export default function App() {
       )}
       {grid && (
         <TableGridDialog anchor={grid} onPick={pickTable} onClose={() => setGrid(null)} />
+      )}
+      <ImageViewer />
+      <ImageMenu />
+      {notice && (
+        <div className="toast-info" role="status">
+          {notice}
+        </div>
       )}
       <StatusBar />
       {external && (

@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import type { EditorView } from '@codemirror/view'
 import { renderMarkdown } from '@renderer/markdown/render'
 import { renderMermaidBlocks } from '@renderer/markdown/mermaid'
@@ -7,6 +6,8 @@ import { resolveRelative } from '@renderer/markdown/paths'
 import { loadScrollPosition, saveScrollPosition } from '@renderer/stores/persist'
 import { useAppStore } from '@renderer/stores/app.store'
 import { useReadingStore } from '@renderer/stores/reading.store'
+import { openImageMenu } from '@renderer/stores/image.store'
+import { openImage, selectImageElement } from '@renderer/image/actions'
 import { useScrollSync } from '@renderer/editor/useScrollSync'
 
 const SAVE_DELAY = 300
@@ -26,7 +27,7 @@ function applyProgress(scroller: HTMLElement, bar: HTMLElement, fill: HTMLElemen
   }
 }
 
-function decorate(root: HTMLElement, onZoom: (src: string) => void): void {
+function decorate(root: HTMLElement): void {
   root.querySelectorAll('pre').forEach((pre) => {
     if (pre.parentElement?.classList.contains('code-wrap')) return
 
@@ -52,10 +53,31 @@ function decorate(root: HTMLElement, onZoom: (src: string) => void): void {
   })
 
   root.querySelectorAll('img').forEach((img) => {
+    // 不要阻止默认行为：从图片上开始拖选文字仍然要能选中
+    img.draggable = false
+    const ref = (): { src: string; alt: string } => ({
+      src: img.currentSrc || img.src,
+      alt: img.alt
+    })
+
+    // 单击选中（蓝框），之后 Ctrl+C 复制的是位图而不是 Markdown
+    img.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return
+      selectImageElement(img)
+    })
     img.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
-      onZoom(img.src)
+    })
+    img.addEventListener('dblclick', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      openImage(ref())
+    })
+    img.addEventListener('contextmenu', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      openImageMenu({ ...ref(), x: event.clientX, y: event.clientY })
     })
 
     const markBroken = (): void => {
@@ -90,13 +112,11 @@ export default function Preview({ getEditorView }: Props) {
   const prevPathRef = useRef<string | null>(null)
   const wasHiddenRef = useRef(false)
   const [html, setHtml] = useState('')
-  const [zoomSrc, setZoomSrc] = useState<string | null>(null)
 
   useEffect(() => {
     if (!file) {
       prevPathRef.current = null
       wasHiddenRef.current = false
-      setZoomSrc(null)
       setHtml('')
       return
     }
@@ -111,7 +131,6 @@ export default function Preview({ getEditorView }: Props) {
       // 换文件：清空旧内容并恢复存储的位置
       pendingRestoreRef.current = loadScrollPosition(file.path)
       setHtml('')
-      setZoomSrc(null)
     } else if (hidden) {
       // display:none 时 scrollTop 不可信，记住上次可见时的位置
       if (pendingRestoreRef.current === null) pendingRestoreRef.current = lastTopRef.current
@@ -178,10 +197,6 @@ export default function Preview({ getEditorView }: Props) {
   }, [file?.path])
 
   useEffect(() => {
-    if (viewMode !== 'split') setZoomSrc(null)
-  }, [viewMode])
-
-  useEffect(() => {
     // 非分屏模式下预览不可见，大纲与交互由编辑器负责，避免清空编辑器产出的大纲
     if (viewMode !== 'split') return
     const root = articleRef.current
@@ -190,7 +205,7 @@ export default function Preview({ getEditorView }: Props) {
       return
     }
 
-    decorate(root, setZoomSrc)
+    decorate(root)
 
     const headings = Array.from(root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'))
     setOutline(
@@ -277,15 +292,6 @@ export default function Preview({ getEditorView }: Props) {
     }
   }, [html, file, setActiveId])
 
-  useEffect(() => {
-    if (!zoomSrc) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setZoomSrc(null)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [zoomSrc])
-
   useScrollSync({
     enabled: viewMode === 'split',
     html,
@@ -306,18 +312,6 @@ export default function Preview({ getEditorView }: Props) {
         ref={articleRef}
         dangerouslySetInnerHTML={{ __html: html }}
       />
-      {zoomSrc &&
-        createPortal(
-          <div
-            className="zoom-overlay"
-            role="dialog"
-            aria-label="图片预览"
-            onClick={() => setZoomSrc(null)}
-          >
-            <img src={zoomSrc} alt="" onClick={(event) => event.stopPropagation()} />
-          </div>,
-          document.body
-        )}
     </div>
   )
 }

@@ -109,6 +109,13 @@ const api: DesktopAPI = {
     ipcRenderer.invoke(IPC.saveImageBuffer, data, mime, docPath) as Promise<IpcResult<string>>,
   readAssetDataUrl: (filePath: string) =>
     ipcRenderer.invoke(IPC.readAssetDataUrl, filePath) as Promise<IpcResult<string>>,
+  copyImage: (src: string) =>
+    ipcRenderer.invoke(IPC.imageCopy, src) as Promise<IpcResult<{ width: number; height: number }>>,
+  saveImageAs: (src: string) =>
+    ipcRenderer.invoke(IPC.imageSaveAs, src) as Promise<IpcResult<{ path: string } | null>>,
+  revealImage: (src: string) => {
+    ipcRenderer.send(IPC.imageReveal, src)
+  },
   exportHtml: (defaultPath: string, html: string) =>
     ipcRenderer.invoke(IPC.exportHtml, defaultPath, html) as Promise<
       IpcResult<{ path: string } | null>
