@@ -159,3 +159,23 @@ export function paletteToVars(palette: ThemePalette): Record<string, string> {
   }
   return vars
 }
+
+/**
+ * 调色板变量写成 `:root { … }` 样式表。
+ * 必须用样式表而不是行内样式：行内样式优先级最高，自定义主题就盖不掉了。
+ */
+export function themeVarsCss(vars: Record<string, string>): string {
+  const body = Object.entries(vars)
+    .map(([name, value]) => `${name}: ${value};`)
+    .join(' ')
+  return `:root { ${body} }`
+}
+
+/** 自定义主题文件名 → 显示名（去掉 .css）；不是合法 css 文件名返回 null */
+export function themeNameOf(file: string): string | null {
+  const trimmed = String(file ?? '').trim()
+  if (!/\.css$/i.test(trimmed)) return null
+  const base = trimmed.replace(/\.css$/i, '').trim()
+  if (!base || base.startsWith('.') || /[\\/]/.test(base)) return null
+  return base
+}

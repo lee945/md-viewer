@@ -21,6 +21,7 @@ import { listDirectory } from './services/dir'
 import { createEntry, renameEntry } from './services/fileops'
 import { searchWorkspace } from './services/search'
 import { readMarkdownFile, writeMarkdownFile } from './services/text'
+import { ensureThemesDir, listCustomThemes, openThemesFolder, readCustomTheme } from './themes'
 import { clearDraft, isDraftKey, listDrafts, readDraft, writeDraft } from './services/drafts'
 import { DirWatchers, FileWatcher, type WatchFactory } from './services/watcher'
 import {
@@ -64,7 +65,8 @@ let prefs: PrefsState = {
   preset: 'github',
   viewMode: 'ir',
   imageSaveMode: 'doc',
-  autoSaveMinutes: 5
+  autoSaveMinutes: 5,
+  customTheme: null
 }
 
 const isDev = Boolean(process.env['ELECTRON_RENDERER_URL'])
@@ -267,10 +269,18 @@ function refreshMenu(): void {
     setReading: (patch) => mainWindow?.webContents.send(IPC.menuSetReading, patch),
     setTheme: (theme) => mainWindow?.webContents.send(IPC.menuSetTheme, theme),
     setPreset: (preset) => mainWindow?.webContents.send(IPC.menuSetPreset, preset),
+    setCustomTheme: (name) => mainWindow?.webContents.send(IPC.menuSetCustomTheme, name),
+    openThemesFolder: () => openThemesFolder(),
+    reloadThemes: () => {
+      refreshMenu()
+      // 顺带让渲染进程重读一遍 css（改完主题不用重启）
+      mainWindow?.webContents.send(IPC.menuSetCustomTheme, prefs.customTheme)
+    },
     setViewMode: (mode) => mainWindow?.webContents.send(IPC.menuSetViewMode, mode),
     setImageSaveMode: (mode) => mainWindow?.webContents.send(IPC.menuSetImageSaveMode, mode),
     setAutoSave: (minutes) => mainWindow?.webContents.send(IPC.menuSetAutoSave, minutes),
-    prefs
+    prefs,
+    customThemes: listCustomThemes()
   })
 }
 
@@ -888,9 +898,26 @@ function registerIpc(): void {
       preset: normalizePreset(data.preset),
       viewMode,
       imageSaveMode,
-      autoSaveMinutes: [0, 1, 5, 10].includes(autoSaveMinutes) ? autoSaveMinutes : 5
+      autoSaveMinutes: [0, 1, 5, 10].includes(autoSaveMinutes) ? autoSaveMinutes : 5,
+      customTheme: typeof data.customTheme === 'string' && data.customTheme.length > 0 ? data.customTheme : null
     }
     refreshMenu()
+  })
+
+  // 自定义主题：目录在 userData/themes，列表与内容都按需读，不缓存
+  ipcMain.handle(IPC.themesList, (event) => {
+    if (!isTrusted(event)) return []
+    return listCustomThemes()
+  })
+
+  ipcMain.handle(IPC.themesRead, (event, name: unknown) => {
+    if (!isTrusted(event)) return null
+    return typeof name === 'string' ? readCustomTheme(name) : null
+  })
+
+  ipcMain.on(IPC.themesOpenFolder, (event) => {
+    if (!isTrusted(event)) return
+    openThemesFolder()
   })
 
   ipcMain.on(IPC.openExternal, (_event, url: unknown) => {
@@ -917,6 +944,7 @@ if (!gotLock) {
     startupFile = findMarkdownArg(process.argv)
     registerAssetProtocol()
     registerIpc()
+    ensureThemesDir()
     refreshMenu()
     createWindow()
 

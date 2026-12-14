@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { normalizePreset, paletteToVars, PRESET_OPTIONS, THEMES } from '@shared/themes'
+import {
+  normalizePreset,
+  paletteToVars,
+  PRESET_OPTIONS,
+  themeNameOf,
+  themeVarsCss,
+  THEMES
+} from '@shared/themes'
 
 const PALETTE_KEYS = [
   'bg',
@@ -69,5 +76,32 @@ describe('paletteToVars', () => {
     expect(vars['--bg']).toBe('#1e1f22')
     expect(vars['--bg-elevated']).toBe('#26272b')
     expect(vars['--accent']).toBe('#8b7cf6')
+  })
+})
+
+describe('themeVarsCss', () => {
+  it('写成 :root 规则（而不是行内样式，自定义主题才能覆盖）', () => {
+    const css = themeVarsCss({ '--bg': '#fff', '--text': '#111' })
+    expect(css).toBe(':root { --bg: #fff; --text: #111; }')
+  })
+
+  it('空对象也产出合法规则', () => {
+    expect(themeVarsCss({})).toBe(':root {  }')
+  })
+})
+
+describe('themeNameOf（自定义主题文件名）', () => {
+  it('去掉 .css 扩展名，大小写不敏感', () => {
+    expect(themeNameOf('my-theme.css')).toBe('my-theme')
+    expect(themeNameOf('Deep Dark.CSS')).toBe('Deep Dark')
+    expect(themeNameOf('  空格名.css  ')).toBe('空格名')
+  })
+
+  it('不是 css 或名字非法的返回 null', () => {
+    expect(themeNameOf('readme.md')).toBeNull()
+    expect(themeNameOf('.css')).toBeNull()
+    expect(themeNameOf('')).toBeNull()
+    expect(themeNameOf('..\\..\\evil.css')).toBeNull()
+    expect(themeNameOf('sub/theme.css')).toBeNull()
   })
 })

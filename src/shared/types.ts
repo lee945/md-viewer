@@ -40,6 +40,8 @@ export interface PrefsState {
   imageSaveMode: ImageSaveMode
   /** 自动保存间隔（分钟），0 表示关闭 */
   autoSaveMinutes: number
+  /** 自定义主题名（themes 目录里的 css 文件名去掉扩展名），null 表示用内置配色 */
+  customTheme: string | null
 }
 
 /** ir = 即时渲染（当前行显源码）、wysiwyg = 标记恒隐藏、split = 源码+预览分屏 */
@@ -138,6 +140,12 @@ export interface DesktopAPI {
   onMenuSetReading(cb: (patch: Partial<ReadingSettings>) => void): () => void
   onMenuSetTheme(cb: (theme: ColorScheme) => void): () => void
   onMenuSetPreset(cb: (preset: ThemePreset) => void): () => void
+  /** 自定义主题列表（名字已去掉 .css） */
+  listThemes(): Promise<string[]>
+  /** 读一份自定义主题的 CSS；读不到返回 null */
+  readTheme(name: string): Promise<string | null>
+  openThemesFolder(): void
+  onMenuSetCustomTheme(cb: (name: string | null) => void): () => void
   openExternal(url: string): void
   listDir(path: string): Promise<IpcResult<DirEntry[]>>
   /** 在工作区内新建文件或文件夹，返回新路径 */

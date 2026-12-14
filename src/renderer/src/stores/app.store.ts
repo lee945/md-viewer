@@ -52,6 +52,10 @@ interface AppState {
   error: string | null
   theme: ColorScheme
   preset: ThemePreset
+  /** 选中的自定义主题名（themes 目录里的 css），null = 只用内置配色 */
+  customTheme: string | null
+  /** 自定义主题的 CSS 文本（空表示没加载/没选） */
+  customThemeCss: string
   viewMode: ViewMode
   imageSaveMode: ImageSaveMode
   /** 自动保存间隔（分钟），0 = 关闭 */
@@ -83,6 +87,10 @@ interface AppState {
   toggleTheme(): void
   setTheme(theme: ColorScheme): void
   setPreset(preset: ThemePreset): void
+  /** 切换自定义主题：null 表示回到内置配色；会顺带异步加载 CSS */
+  setCustomTheme(name: string | null): Promise<void>
+  /** 重新读一遍当前自定义主题（改完 css 不用重启） */
+  reloadCustomTheme(): Promise<void>
   setViewMode(mode: ViewMode): void
   setImageSaveMode(mode: ImageSaveMode): void
   setAutoSaveMinutes(minutes: number): void
@@ -110,6 +118,7 @@ type GetState = () => AppState
 
 const THEME_KEY = 'mdv.theme'
 const PRESET_KEY = 'mdv.theme-preset'
+const CUSTOM_THEME_KEY = 'mdv.custom-theme'
 const SIDEBAR_TAB_KEY = 'mdv.sidebarTab'
 const VIEW_MODE_KEY = 'mdv.viewMode'
 const IMAGE_SAVE_KEY = 'mdv.image-save'
@@ -167,6 +176,11 @@ function initialTheme(): ColorScheme {
 
 function initialPreset(): ThemePreset {
   return normalizePreset(localStorage.getItem(PRESET_KEY))
+}
+
+function initialCustomTheme(): string | null {
+  const saved = localStorage.getItem(CUSTOM_THEME_KEY)
+  return saved && saved.trim() ? saved : null
 }
 
 function initialViewMode(): ViewMode {
@@ -259,6 +273,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   error: null,
   theme: initialTheme(),
   preset: initialPreset(),
+  customTheme: initialCustomTheme(),
+  customThemeCss: '',
   viewMode: initialViewMode(),
   imageSaveMode: initialImageSaveMode(),
   autoSaveMinutes: initialAutoSaveMinutes(),
@@ -456,6 +472,43 @@ export const useAppStore = create<AppState>((set, get) => ({
   setPreset(preset) {
     localStorage.setItem(PRESET_KEY, preset)
     set({ preset })
+  },
+
+  async setCustomTheme(name) {
+    if (name) localStorage.setItem(CUSTOM_THEME_KEY, name)
+    else localStorage.removeItem(CUSTOM_THEME_KEY)
+    if (!name) {
+      set({ customTheme: null, customThemeCss: '' })
+      return
+    }
+    set({ customTheme: name })
+    const css = await window.api.readTheme(name)
+    // 读取期间用户可能又换了主题，别用旧结果覆盖新选择
+    if (get().customTheme !== name) return
+    if (css === null) {
+      set({ customThemeCss: '', error: `主题「${name}」读取失败，可能已被删除或改名` })
+      return
+    }
+    set({ customThemeCss: css })
+    // 上一次读取失败的提示自动收掉
+    if (get().error?.startsWith('主题「')) set({ error: null })
+  },
+
+  async reloadCustomTheme() {
+    const name = get().customTheme
+    if (!name) return
+    const css = await window.api.readTheme(name)
+    if (get().customTheme !== name) return
+    // 上一次读取失败的提示自动收掉，别让用户手动关
+    const clearStaleThemeError = (): void => {
+      if (get().error?.startsWith('主题「')) set({ error: null })
+    }
+    if (css === null) {
+      set({ customThemeCss: '', error: `主题「${name}」读取失败，可能已被删除或改名` })
+      return
+    }
+    set({ customThemeCss: css })
+    clearStaleThemeError()
   },
 
   setViewMode(mode) {

@@ -24,10 +24,16 @@ interface MenuHandlers {
   setReading(patch: Partial<ReadingSettings>): void
   setTheme(theme: ColorScheme): void
   setPreset(preset: ThemePreset): void
+  /** 选自定义主题；null 表示回到内置配色 */
+  setCustomTheme(name: string | null): void
+  openThemesFolder(): void
+  reloadThemes(): void
   setViewMode(mode: ViewMode): void
   setImageSaveMode(mode: ImageSaveMode): void
   setAutoSave(minutes: number): void
   prefs: PrefsState
+  /** themes 目录里现有的自定义主题名 */
+  customThemes: string[]
 }
 
 const VIEW_MODE_OPTIONS: { value: ViewMode; label: string; accelerator: string }[] = [
@@ -51,7 +57,9 @@ const AUTO_SAVE_OPTIONS: { value: number; label: string }[] = [
 
 export function buildMenu(handlers: MenuHandlers): void {
   const isDev = Boolean(process.env['ELECTRON_RENDERER_URL'])
-  const { reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes } = handlers.prefs
+  const { reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes, customTheme } =
+    handlers.prefs
+  const customThemes = handlers.customThemes
 
   const template: Electron.MenuItemConstructorOptions[] = [
     {
@@ -200,6 +208,35 @@ export function buildMenu(handlers: MenuHandlers): void {
               type: 'radio',
               checked: theme === 'light',
               click: () => handlers.setTheme('light')
+            },
+            { type: 'separator' },
+            {
+              label: '自定义主题',
+              submenu: [
+                {
+                  label: '不使用（只按内置配色）',
+                  type: 'radio',
+                  checked: customTheme === null,
+                  click: () => handlers.setCustomTheme(null)
+                },
+                ...(customThemes.length > 0
+                  ? ([
+                      { type: 'separator' },
+                      ...customThemes.map((name) => ({
+                        label: name,
+                        type: 'radio' as const,
+                        checked: customTheme === name,
+                        click: () => handlers.setCustomTheme(name)
+                      }))
+                    ] as Electron.MenuItemConstructorOptions[])
+                  : ([
+                      { type: 'separator' },
+                      { label: '（themes 目录里还没有 css 文件）', enabled: false }
+                    ] as Electron.MenuItemConstructorOptions[])),
+                { type: 'separator' },
+                { label: '打开主题文件夹…', click: handlers.openThemesFolder },
+                { label: '重新扫描主题', click: handlers.reloadThemes }
+              ]
             }
           ]
         },

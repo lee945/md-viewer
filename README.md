@@ -59,6 +59,13 @@
 ### 主题
 
 - 三套风格 × 深浅色：GitHub / Typora / Obsidian，代码高亮随风格与明暗联动切换
+- **自定义主题**：把 CSS 文件放进 `%APPDATA%\md-viewer\themes\`（菜单「视图 → 主题 → 自定义主题 → 打开主题文件夹」），
+  在菜单里选中即可生效，导出 HTML / PDF 也会带上；
+  - 只覆盖需要的变量即可，没写的沿用当前内置配色；深色模式用 `:root[data-theme="dark"]` 单独覆盖
+  - 可覆盖 `--bg` / `--bg-elevated` / `--bg-hover` / `--text` / `--text-muted` / `--border` / `--accent` /
+    `--accent-text` / `--code-bg` / `--danger` / `--shadow` / `--scrollbar-thumb`，以及
+    `--reading-font-size` / `--reading-font-family` / `--reading-line-height` / `--content-max-width`
+  - 首次运行会在该目录生成 `example.css` 示例；改完 CSS 点「重新扫描主题」即时生效，不用重启
 
 ### 链接
 

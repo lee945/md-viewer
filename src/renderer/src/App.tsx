@@ -17,7 +17,17 @@ import { buildStandaloneHtml, inlineExportImages, inlineKatexCss, renderMermaidF
 import { FONT_STACKS } from '@shared/reading'
 import { shouldAutoSave } from './editor/autosave'
 import { DRAFT_WRITE_DELAY_MS, formatDraftTime, shouldOfferRecovery } from './stores/drafts'
-import { paletteToVars, THEMES } from '@shared/themes'
+import { paletteToVars, themeVarsCss, THEMES } from '@shared/themes'
+
+/** 复用同一个 <style> 元素，避免每次主题变化都往 head 里堆节点 */
+function ensureStyle(id: string): HTMLStyleElement {
+  const found = document.getElementById(id)
+  if (found instanceof HTMLStyleElement) return found
+  const style = document.createElement('style')
+  style.id = id
+  document.head.appendChild(style)
+  return style
+}
 
 export default function App() {
   const file = useAppStore((s) => s.file)
@@ -37,6 +47,8 @@ export default function App() {
   const adoptDiskMtime = useAppStore((s) => s.adoptDiskMtime)
   const bootstrap = useAppStore((s) => s.bootstrap)
   const reading = useReadingStore((s) => s.settings)
+  const customThemeCss = useAppStore((s) => s.customThemeCss)
+  const customTheme = useAppStore((s) => s.customTheme)
   const [external, setExternal] = useState<{ path: string; deleted: boolean } | null>(null)
   const [grid, setGrid] = useState<{ x: number; y: number } | null>(null)
   const editorViewRef = useRef<EditorView | null>(null)
@@ -192,6 +204,7 @@ export default function App() {
         scheme: exportScheme,
         whitePage: format === 'pdf',
         extraCss,
+        customCss: state.customThemeCss,
         codeLineNumbers: useReadingStore.getState().settings.codeLineNumbers
       })
       const base = file.path.replace(/\.[^./\\]+$/, '')
@@ -206,30 +219,61 @@ export default function App() {
     }
   }, [])
 
+  /**
+   * 主题变量统一走样式表注入（而不是行内样式）：
+   * 行内样式优先级最高，自定义主题的 `:root { --bg: … }` 就盖不掉了。
+   */
   useLayoutEffect(() => {
-    const style = document.documentElement.style
-    style.setProperty('--reading-font-size', `${reading.fontSize}px`)
-    style.setProperty('--reading-font-family', FONT_STACKS[reading.fontFamily])
-    style.setProperty('--reading-line-height', String(reading.lineHeight))
-    style.setProperty(
-      '--content-max-width',
-      reading.contentWidth ? `${reading.contentWidth}px` : 'none'
-    )
-  }, [reading])
+    const vars: Record<string, string> = {
+      ...paletteToVars(THEMES[preset].scheme[theme]),
+      '--reading-font-size': `${reading.fontSize}px`,
+      '--reading-font-family': FONT_STACKS[reading.fontFamily],
+      '--reading-line-height': String(reading.lineHeight),
+      '--content-max-width': reading.contentWidth ? `${reading.contentWidth}px` : 'none'
+    }
+    ensureStyle('md-theme-vars').textContent = themeVarsCss(vars)
+  }, [theme, preset, reading])
 
   useLayoutEffect(() => {
     const root = document.documentElement
     root.dataset['theme'] = theme
     root.dataset['themePreset'] = preset
-    for (const [name, value] of Object.entries(paletteToVars(THEMES[preset].scheme[theme]))) {
-      root.style.setProperty(name, value)
+    // 老版本把变量写在行内，清掉它，否则会盖住样式表里的值
+    for (const name of Object.keys(paletteToVars(THEMES[preset].scheme[theme]))) {
+      root.style.removeProperty(name)
+    }
+    for (const name of [
+      '--reading-font-size',
+      '--reading-font-family',
+      '--reading-line-height',
+      '--content-max-width'
+    ]) {
+      root.style.removeProperty(name)
     }
     window.api.setThemeSource(theme)
   }, [theme, preset])
 
+  // 自定义主题：变量样式表之后再插一份，同优先级下后写的规则生效
+  useLayoutEffect(() => {
+    ensureStyle('md-custom-theme').textContent = customThemeCss
+  }, [customThemeCss])
+
+  // 启动时如果选着自定义主题，把 css 读进来
   useEffect(() => {
-    window.api.syncPrefs({ reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes })
-  }, [reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes])
+    void useAppStore.getState().reloadCustomTheme()
+  }, [])
+
+  useEffect(() => {
+    window.api.syncPrefs({
+      reading,
+      theme,
+      preset,
+      viewMode,
+      imageSaveMode,
+      autoSaveMinutes,
+      customTheme
+    })
+  }, [reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes, customTheme])
 
   useEffect(() => {
     window.api.setDirty(dirty)
@@ -249,6 +293,9 @@ export default function App() {
     })
     const offPreset = window.api.onMenuSetPreset((next) => {
       useAppStore.getState().setPreset(next)
+    })
+    const offCustomTheme = window.api.onMenuSetCustomTheme((name) => {
+      void useAppStore.getState().setCustomTheme(name)
     })
     const offSave = window.api.onMenuSaveFile(() => {
       void saveNow()
@@ -274,6 +321,7 @@ export default function App() {
       offReading()
       offTheme()
       offPreset()
+      offCustomTheme()
       offSave()
       offMode()
       offImageSave()

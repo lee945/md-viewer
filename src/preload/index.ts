@@ -54,6 +54,12 @@ const api: DesktopAPI = {
   onMenuSetReading: (cb) => subscribe<Partial<ReadingSettings>>(IPC.menuSetReading, cb),
   onMenuSetTheme: (cb) => subscribe<ColorScheme>(IPC.menuSetTheme, cb),
   onMenuSetPreset: (cb) => subscribe<ThemePreset>(IPC.menuSetPreset, cb),
+  onMenuSetCustomTheme: (cb) => subscribe<string | null>(IPC.menuSetCustomTheme, cb),
+  listThemes: () => ipcRenderer.invoke(IPC.themesList) as Promise<string[]>,
+  readTheme: (name: string) => ipcRenderer.invoke(IPC.themesRead, name) as Promise<string | null>,
+  openThemesFolder: () => {
+    ipcRenderer.send(IPC.themesOpenFolder)
+  },
   openExternal: (url: string) => {
     ipcRenderer.send(IPC.openExternal, url)
   },

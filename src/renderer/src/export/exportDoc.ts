@@ -113,6 +113,8 @@ export function buildStandaloneHtml(options: {
   extraCss?: string
   /** 代码块显示行号（与预览一致） */
   codeLineNumbers?: boolean
+  /** 自定义主题 CSS（放在内置变量之后，与预览里一样能覆盖配色） */
+  customCss?: string
 }): string {
   const vars = paletteToVars(THEMES[options.preset].scheme[options.scheme])
   const rootVars = Object.entries(vars)
@@ -138,6 +140,7 @@ body { font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC'
 .markdown-body { padding: 40px 32px; }
 ${markdownCss}
 ${options.extraCss ?? ''}
+${options.customCss ?? ''}
 ${
   options.whitePage
     ? `:root { --bg: #ffffff; }
