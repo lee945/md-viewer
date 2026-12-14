@@ -13,13 +13,30 @@ export function isTocMarker(text: string): boolean {
   return text.replace(/^(?:[ \t]*>[ \t]?)+/, '').trim().toLowerCase() === TOC_MARKER
 }
 
-/** 去掉标题里的行内标记，得到纯文本标题（与编辑器大纲、锚点 id 保持一致） */
+/** CommonMark 里能被反斜杠转义的字符（ASCII 标点），其余字符前的反斜杠是字面量 */
+const ESCAPABLE = '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~'
+/** 标题里要去掉的行内标记字符 */
+const MARK_CHARS = '*_`~[]'
+
+/**
+ * 去掉标题里的行内标记，得到纯文本标题（与编辑器大纲、锚点 id 保持一致）。
+ * 反斜杠转义按 CommonMark 还原：`\*` 是字面量星号（保留星号、去掉反斜杠），
+ * 只有没被转义的 `*` 才算标记。否则 `\$100` 会在大纲/目录里露出反斜杠。
+ */
 export function stripHeadingMarks(text: string): string {
-  return text
-    .replace(/^\s{0,3}#{1,6}\s*/, '')
-    .replace(/\s+#+\s*$/, '')
-    .replace(/[*_`~[\]]/g, '')
-    .trim()
+  const body = text.replace(/^\s{0,3}#{1,6}\s*/, '').replace(/\s+#+\s*$/, '')
+  let out = ''
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]
+    if (ch === '\\' && i + 1 < body.length && ESCAPABLE.includes(body[i + 1])) {
+      out += body[i + 1]
+      i++
+      continue
+    }
+    if (MARK_CHARS.includes(ch)) continue
+    out += ch
+  }
+  return out.trim()
 }
 
 interface TocNode extends TocHeading {

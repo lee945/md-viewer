@@ -23,6 +23,21 @@ describe('stripHeadingMarks', () => {
     expect(stripHeadingMarks('## 标题 **加粗** `code`')).toBe('标题 加粗 code')
     expect(stripHeadingMarks('### 带尾井号 ###')).toBe('带尾井号')
   })
+
+  it('还原反斜杠转义：包裹字符保留、反斜杠去掉', () => {
+    expect(stripHeadingMarks('## 价格 \\$100')).toBe('价格 $100')
+    expect(stripHeadingMarks('## 带 \\*星号\\* 的标题')).toBe('带 *星号* 的标题')
+    expect(stripHeadingMarks('## 下划线 \\_不是斜体\\_')).toBe('下划线 _不是斜体_')
+    expect(stripHeadingMarks('## 方括号 \\[x\\]')).toBe('方括号 [x]')
+  })
+
+  it('转义的反斜杠本身保留一个', () => {
+    expect(stripHeadingMarks('## 路径 C:\\\\tmp')).toBe('路径 C:\\tmp')
+  })
+
+  it('非 ASCII 标点前的反斜杠是字面量，不当作转义', () => {
+    expect(stripHeadingMarks('## 顿号 \\、 与逗号 \\，')).toBe('顿号 \\、 与逗号 \\，')
+  })
 })
 
 describe('buildTocHtml', () => {

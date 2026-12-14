@@ -10,6 +10,7 @@ import {
 } from '@renderer/stores/app.store'
 import { samePath, loadEditorScroll, saveEditorScroll } from '@renderer/stores/persist'
 import { uniqueHeadingId } from '@renderer/markdown/slug'
+import { stripHeadingMarks } from '@renderer/markdown/toc'
 import { resolveRelative } from '@renderer/markdown/paths'
 import {
   createEditorState,
@@ -72,13 +73,9 @@ interface HeadingPos {
   from: number
 }
 
-function headingText(view: EditorView, name: string, from: number): string {
-  const line = view.state.doc.lineAt(from)
-  let text = line.text
-  if (name.startsWith('ATX')) {
-    text = text.replace(/^\s{0,3}#{1,6}\s*/, '').replace(/\s+#+\s*$/, '')
-  }
-  return text.replace(/[*_`~[\]]/g, '').trim()
+/** 大纲标题文本：与文内 [toc] 共用一套「去标记 + 还原转义」的逻辑 */
+function headingText(view: EditorView, from: number): string {
+  return stripHeadingMarks(view.state.doc.lineAt(from).text)
 }
 
 function buildOutline(view: EditorView): { items: OutlineItem[]; positions: HeadingPos[] } {
@@ -91,7 +88,7 @@ function buildOutline(view: EditorView): { items: OutlineItem[]; positions: Head
     enter: (node) => {
       const match = /^(?:ATXHeading|SetextHeading)([1-6])$/.exec(node.name)
       if (!match) return
-      const text = headingText(view, node.name, node.from)
+      const text = headingText(view, node.from)
       const id = uniqueHeadingId(used, text)
       items.push({ id, level: Number(match[1]), text })
       positions.push({ id, from: node.from })
