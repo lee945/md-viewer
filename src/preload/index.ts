@@ -55,6 +55,8 @@ const api: DesktopAPI = {
   onMenuSetTheme: (cb) => subscribe<ColorScheme>(IPC.menuSetTheme, cb),
   onMenuSetPreset: (cb) => subscribe<ThemePreset>(IPC.menuSetPreset, cb),
   onMenuSetCustomTheme: (cb) => subscribe<string | null>(IPC.menuSetCustomTheme, cb),
+  onMenuSetRestoreTabs: (cb) => subscribe<boolean>(IPC.menuSetRestoreTabs, cb),
+  onMenuCloseAllTabs: (cb) => subscribe(IPC.menuCloseAllTabs, () => cb()),
   listThemes: () => ipcRenderer.invoke(IPC.themesList) as Promise<string[]>,
   readTheme: (name: string) => ipcRenderer.invoke(IPC.themesRead, name) as Promise<string | null>,
   openThemesFolder: () => {

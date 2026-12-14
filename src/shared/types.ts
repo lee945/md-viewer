@@ -42,6 +42,8 @@ export interface PrefsState {
   autoSaveMinutes: number
   /** 自定义主题名（themes 目录里的 css 文件名去掉扩展名），null 表示用内置配色 */
   customTheme: string | null
+  /** 启动时是否恢复上次的标签页（默认关，只重开上次文档） */
+  restoreTabs: boolean
 }
 
 /** ir = 即时渲染（当前行显源码）、wysiwyg = 标记恒隐藏、split = 源码+预览分屏 */
@@ -146,6 +148,8 @@ export interface DesktopAPI {
   readTheme(name: string): Promise<string | null>
   openThemesFolder(): void
   onMenuSetCustomTheme(cb: (name: string | null) => void): () => void
+  onMenuSetRestoreTabs(cb: (value: boolean) => void): () => void
+  onMenuCloseAllTabs(cb: () => void): () => void
   openExternal(url: string): void
   listDir(path: string): Promise<IpcResult<DirEntry[]>>
   /** 在工作区内新建文件或文件夹，返回新路径 */

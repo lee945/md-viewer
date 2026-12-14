@@ -49,6 +49,7 @@ export default function App() {
   const reading = useReadingStore((s) => s.settings)
   const customThemeCss = useAppStore((s) => s.customThemeCss)
   const customTheme = useAppStore((s) => s.customTheme)
+  const restoreTabs = useAppStore((s) => s.restoreTabs)
   const [external, setExternal] = useState<{ path: string; deleted: boolean } | null>(null)
   const [grid, setGrid] = useState<{ x: number; y: number } | null>(null)
   const editorViewRef = useRef<EditorView | null>(null)
@@ -271,9 +272,10 @@ export default function App() {
       viewMode,
       imageSaveMode,
       autoSaveMinutes,
-      customTheme
+      customTheme,
+      restoreTabs
     })
-  }, [reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes, customTheme])
+  }, [reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes, customTheme, restoreTabs])
 
   useEffect(() => {
     window.api.setDirty(dirty)
@@ -296,6 +298,12 @@ export default function App() {
     })
     const offCustomTheme = window.api.onMenuSetCustomTheme((name) => {
       void useAppStore.getState().setCustomTheme(name)
+    })
+    const offRestoreTabs = window.api.onMenuSetRestoreTabs((value) => {
+      useAppStore.getState().setRestoreTabs(value)
+    })
+    const offCloseAllTabs = window.api.onMenuCloseAllTabs(() => {
+      void useAppStore.getState().closeAllTabs()
     })
     const offSave = window.api.onMenuSaveFile(() => {
       void saveNow()
@@ -322,6 +330,8 @@ export default function App() {
       offTheme()
       offPreset()
       offCustomTheme()
+      offRestoreTabs()
+      offCloseAllTabs()
       offSave()
       offMode()
       offImageSave()

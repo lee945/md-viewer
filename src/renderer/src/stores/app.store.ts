@@ -13,6 +13,8 @@ import { isPathInside } from '@shared/paths'
 import { normalizeAutoSaveMinutes } from '@renderer/editor/autosave'
 import { normalizePreset, type ThemePreset } from '@shared/themes'
 import {
+  keepOnlyTab,
+  keepTabsUpTo,
   loadLastFile,
   loadRecentFiles,
   loadRecentWorkspaces,
@@ -70,6 +72,8 @@ interface AppState {
   recentWorkspaces: RecentEntry[]
   /** 打开标签页的绝对路径（最近打开顺序） */
   tabs: string[]
+  /** 启动时恢复上次的标签页（默认关：只重开上次文档，避免标签无限积压） */
+  restoreTabs: boolean
   searchQuery: string
   searchResults: SearchResult | null
   searching: boolean
@@ -80,6 +84,13 @@ interface AppState {
   openPath(path: string): Promise<void>
   switchTab(path: string): Promise<void>
   closeTab(path: string): Promise<void>
+  /** 只留这一个标签（必要时先切过去） */
+  closeOtherTabs(path: string): Promise<void>
+  /** 关掉它右侧的所有标签 */
+  closeTabsToRight(path: string): Promise<void>
+  /** 关掉全部标签（不退出应用） */
+  closeAllTabs(): Promise<void>
+  setRestoreTabs(value: boolean): void
   openWorkspaceDialog(): Promise<void>
   openWorkspace(path: string): Promise<void>
   openRecentFile(path: string): Promise<void>
@@ -117,6 +128,7 @@ type SetState = (partial: Partial<AppState>) => void
 type GetState = () => AppState
 
 const THEME_KEY = 'mdv.theme'
+const RESTORE_TABS_KEY = 'mdv.restoreTabs'
 const PRESET_KEY = 'mdv.theme-preset'
 const CUSTOM_THEME_KEY = 'mdv.custom-theme'
 const SIDEBAR_TAB_KEY = 'mdv.sidebarTab'
@@ -181,6 +193,11 @@ function initialPreset(): ThemePreset {
 function initialCustomTheme(): string | null {
   const saved = localStorage.getItem(CUSTOM_THEME_KEY)
   return saved && saved.trim() ? saved : null
+}
+
+/** 默认不恢复标签页：只重开上次的文档，避免标签像记事本一样一直积压 */
+function initialRestoreTabs(): boolean {
+  return localStorage.getItem(RESTORE_TABS_KEY) === '1'
 }
 
 function initialViewMode(): ViewMode {
@@ -286,7 +303,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   sidebarTab: initialSidebarTab(),
   recentFiles: [],
   recentWorkspaces: [],
-  tabs: detachedWindow ? [] : loadTabs(),
+  tabs: detachedWindow || !initialRestoreTabs() ? [] : loadTabs(),
+  restoreTabs: initialRestoreTabs(),
   searchQuery: '',
   searchResults: null,
   searching: false,
@@ -294,6 +312,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   pendingJump: null,
 
   async bootstrap() {
+    // 不恢复标签页时把上次的列表清掉，免得以后打开恢复开关时突然冒出一堆积压标签
+    if (!detachedWindow && !get().restoreTabs) saveTabs([])
     // 先取上次打开的文档：恢复工作区时会清空 lastFile（此刻还没有当前文档）
     const last = loadLastFile()
     set({ recentFiles: loadRecentFiles(), recentWorkspaces: loadRecentWorkspaces() })
@@ -410,6 +430,61 @@ export const useAppStore = create<AppState>((set, get) => ({
       pendingJump: null
     })
     window.api.setDirty(false)
+  },
+
+  async closeOtherTabs(path) {
+    const current = get().file
+    if (!current || !samePath(current.path, path)) {
+      if (!(await confirmLoseChanges(get))) return
+      const result = await window.api.openPath(path)
+      if (!result.ok) {
+        set({ error: result.error })
+        return
+      }
+      applyFile(get, set, result.data)
+    }
+    const keep = keepOnlyTab(get().tabs, path)
+    if (!detachedWindow) {
+      saveTabs(keep)
+      saveLastFile(path)
+    }
+    set({ tabs: keep })
+  },
+
+  async closeTabsToRight(path) {
+    const current = get().file
+    const keep = keepTabsUpTo(get().tabs, path)
+    const activeKept = current !== null && keep.some((tab) => samePath(tab, current.path))
+    if (!activeKept && !(await confirmLoseChanges(get))) return
+    if (!detachedWindow) saveTabs(keep)
+    set({ tabs: keep })
+    if (activeKept) return
+    const next = keep[keep.length - 1]
+    if (next) void get().openPath(next)
+  },
+
+  async closeAllTabs() {
+    if (!(await confirmLoseChanges(get))) return
+    if (!detachedWindow) {
+      saveTabs([])
+      saveLastFile(null)
+    }
+    set({
+      tabs: [],
+      file: null,
+      savedContent: null,
+      dirty: false,
+      saving: false,
+      outline: [],
+      activeId: null,
+      pendingJump: null
+    })
+    window.api.setDirty(false)
+  },
+
+  setRestoreTabs(value) {
+    localStorage.setItem(RESTORE_TABS_KEY, value ? '1' : '0')
+    set({ restoreTabs: value })
   },
 
   async openWorkspaceDialog() {

@@ -31,6 +31,8 @@ interface MenuHandlers {
   setViewMode(mode: ViewMode): void
   setImageSaveMode(mode: ImageSaveMode): void
   setAutoSave(minutes: number): void
+  setRestoreTabs(value: boolean): void
+  closeAllTabs(): void
   prefs: PrefsState
   /** themes 目录里现有的自定义主题名 */
   customThemes: string[]
@@ -57,7 +59,7 @@ const AUTO_SAVE_OPTIONS: { value: number; label: string }[] = [
 
 export function buildMenu(handlers: MenuHandlers): void {
   const isDev = Boolean(process.env['ELECTRON_RENDERER_URL'])
-  const { reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes, customTheme } =
+  const { reading, theme, preset, viewMode, imageSaveMode, autoSaveMinutes, customTheme, restoreTabs } =
     handlers.prefs
   const customThemes = handlers.customThemes
 
@@ -80,6 +82,14 @@ export function buildMenu(handlers: MenuHandlers): void {
             { label: '导出 PDF…', click: handlers.exportPdf }
           ]
         },
+        { type: 'separator' },
+        {
+          label: '启动时恢复标签页',
+          type: 'checkbox',
+          checked: restoreTabs,
+          click: (item) => handlers.setRestoreTabs(item.checked)
+        },
+        { label: '关闭全部标签页', click: handlers.closeAllTabs },
         { type: 'separator' },
         { role: 'quit', label: '退出' }
       ]

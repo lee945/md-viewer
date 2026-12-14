@@ -308,6 +308,15 @@ body {
   background: var(--border);
 }
 
+.tree-menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.tree-menu button:disabled:hover {
+  background: none;
+}
+
 /* 新建/重命名的名称输入框 */
 .dialog-mask {
   position: fixed;

@@ -66,7 +66,8 @@ let prefs: PrefsState = {
   viewMode: 'ir',
   imageSaveMode: 'doc',
   autoSaveMinutes: 5,
-  customTheme: null
+  customTheme: null,
+  restoreTabs: false
 }
 
 const isDev = Boolean(process.env['ELECTRON_RENDERER_URL'])
@@ -279,6 +280,8 @@ function refreshMenu(): void {
     setViewMode: (mode) => mainWindow?.webContents.send(IPC.menuSetViewMode, mode),
     setImageSaveMode: (mode) => mainWindow?.webContents.send(IPC.menuSetImageSaveMode, mode),
     setAutoSave: (minutes) => mainWindow?.webContents.send(IPC.menuSetAutoSave, minutes),
+    setRestoreTabs: (value) => mainWindow?.webContents.send(IPC.menuSetRestoreTabs, value),
+    closeAllTabs: () => mainWindow?.webContents.send(IPC.menuCloseAllTabs),
     prefs,
     customThemes: listCustomThemes()
   })
@@ -899,7 +902,11 @@ function registerIpc(): void {
       viewMode,
       imageSaveMode,
       autoSaveMinutes: [0, 1, 5, 10].includes(autoSaveMinutes) ? autoSaveMinutes : 5,
-      customTheme: typeof data.customTheme === 'string' && data.customTheme.length > 0 ? data.customTheme : null
+      customTheme:
+        typeof data.customTheme === 'string' && data.customTheme.length > 0
+          ? data.customTheme
+          : null,
+      restoreTabs: data.restoreTabs === true
     }
     refreshMenu()
   })

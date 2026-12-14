@@ -14,6 +14,8 @@ export const IPC = {
   menuSetTheme: 'menu:set-theme',
   menuSetPreset: 'menu:set-preset',
   menuSetCustomTheme: 'menu:set-custom-theme',
+  menuSetRestoreTabs: 'menu:set-restore-tabs',
+  menuCloseAllTabs: 'menu:close-all-tabs',
   themesList: 'themes:list',
   themesRead: 'themes:read',
   themesOpenFolder: 'themes:open-folder',

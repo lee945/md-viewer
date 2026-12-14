@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pruneRecent, pushRecent } from '@renderer/stores/persist'
+import { keepOnlyTab, keepTabsUpTo, pruneRecent, pushRecent } from '@renderer/stores/persist'
 import type { RecentEntry } from '@shared/types'
 
 const entry = (path: string, time = 0): RecentEntry => ({ path, time })
@@ -37,5 +37,28 @@ describe('pruneRecent', () => {
     expect(pruneRecent([entry('C:\\Docs\\a.md'), entry('b.md')], 'c:/docs/A.md')).toEqual([
       entry('b.md')
     ])
+  })
+})
+
+describe('标签页批量关闭（纯函数）', () => {
+  const TABS = ['C:\\Docs\\a.md', 'C:\\Docs\\b.md', 'C:\\docs\\c.md']
+
+  it('keepOnlyTab 只留目标，大小写/分隔符不敏感', () => {
+    expect(keepOnlyTab(TABS, 'c:/docs/B.md')).toEqual(['C:\\Docs\\b.md'])
+    expect(keepOnlyTab(TABS, 'C:\\Docs\\a.md')).toEqual(['C:\\Docs\\a.md'])
+  })
+
+  it('keepOnlyTab 找不到目标时原样返回', () => {
+    expect(keepOnlyTab(TABS, 'C:\\Docs\\zzz.md')).toEqual(TABS)
+  })
+
+  it('keepTabsUpTo 保留左侧（含自己）', () => {
+    expect(keepTabsUpTo(TABS, 'C:\\Docs\\b.md')).toEqual(['C:\\Docs\\a.md', 'C:\\Docs\\b.md'])
+    expect(keepTabsUpTo(TABS, 'C:\\Docs\\a.md')).toEqual(['C:\\Docs\\a.md'])
+  })
+
+  it('keepTabsUpTo 找不到时原样返回，最后一个也等于全部', () => {
+    expect(keepTabsUpTo(TABS, 'C:\\Docs\\zzz.md')).toEqual(TABS)
+    expect(keepTabsUpTo(TABS, 'C:\\docs\\c.md')).toEqual(TABS)
   })
 })

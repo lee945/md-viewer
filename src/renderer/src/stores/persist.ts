@@ -97,6 +97,18 @@ export function saveTabs(paths: string[]): void {
   localStorage.setItem(TABS_KEY, JSON.stringify(paths.slice(0, TABS_LIMIT)))
 }
 
+/** 只留这一个标签（找不到就原样返回） */
+export function keepOnlyTab(paths: string[], path: string): string[] {
+  const target = paths.find((item) => samePath(item, path))
+  return target ? [target] : paths
+}
+
+/** 保留 path 及其左侧的标签，右边的都关掉（找不到就原样返回） */
+export function keepTabsUpTo(paths: string[], path: string): string[] {
+  const index = paths.findIndex((item) => samePath(item, path))
+  return index < 0 ? paths : paths.slice(0, index + 1)
+}
+
 const SCROLLS_KEY = 'mdv.scrolls'
 const SCROLL_LIMIT = 200
 
