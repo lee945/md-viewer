@@ -76,7 +76,9 @@
 
 - `contextIsolation` + `sandbox` + 禁用 `nodeIntegration`
 - 渲染进程 CSP 限制资源加载，图片只允许 `self` / `data:` / `md-asset:`
-- Markdown 输出经 DOMPurify 清洗（移除 script、style、iframe 及事件属性）
+- Markdown 输出经 DOMPurify 清洗（移除 script、style、iframe 及事件属性）：
+  只有在文档含**原始 HTML**（markdown-it 的 `html_block` / `html_inline`）时才走清洗；
+  纯 Markdown 的标签全部由 markdown-it 与 KaTeX / Shiki / 目录插件生成，内容已转义，跳过清洗省掉大量开销
 - IPC 调用校验来源与参数，目录访问限定在当前文档 / 工作区内
 
 ## 开发
