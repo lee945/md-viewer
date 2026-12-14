@@ -1,6 +1,6 @@
 import { md } from './parser'
 import { ensureLanguages, highlightCode } from './highlighter'
-import { sanitizeHtml } from './sanitize'
+import { hasRawHtmlToken, sanitizeHtml } from './sanitize'
 import type { ColorScheme } from '@shared/types'
 import type { ThemePreset } from '@shared/themes'
 
@@ -27,6 +27,10 @@ export async function renderMarkdown(
   currentPreset = options.preset
   currentScheme = options.scheme
   await ensureLanguages(collectFenceLanguages(source))
-  const raw = md.render(source, { docPath: options.docPath })
-  return sanitizeHtml(raw)
+  const env = { docPath: options.docPath }
+  // 自己 parse 一次，顺便看有没有原始 HTML：没有就不必跑 DOMPurify（大文档省一大截）
+  const tokens = md.parse(source, env)
+  const raw = hasRawHtmlToken(tokens)
+  const html = md.renderer.render(tokens, md.options, env)
+  return raw ? sanitizeHtml(html) : html
 }

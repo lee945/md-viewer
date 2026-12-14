@@ -13,7 +13,7 @@ import type { ColorScheme } from '@shared/types'
 import type { ThemePreset } from '@shared/themes'
 import { md } from '@renderer/markdown/parser'
 import { ensureLanguages, highlightCode, isLanguageLoaded } from '@renderer/markdown/highlighter'
-import { sanitizeHtml } from '@renderer/markdown/sanitize'
+import { hasRawHtmlToken, sanitizeHtml } from '@renderer/markdown/sanitize'
 import { resolveRelative, toAssetUrl } from '@renderer/markdown/paths'
 import { COMMON_LANGUAGES } from '@renderer/markdown/languages'
 import { buildTocHtml, isTocMarker, stripHeadingMarks, type TocHeading } from '@renderer/markdown/toc'
@@ -1561,7 +1561,14 @@ function renderFragment(
   md.options.highlight = (code: string, lang: string): string => cachedHighlight(code, lang, theme)
   try {
     const env = { docPath: docPath ?? '' }
-    html = sanitizeHtml(inline ? md.renderInline(source, env) : md.render(source, env))
+    if (inline) {
+      const tokens = md.parseInline(source, env)
+      html = hasRawHtmlToken(tokens) ? sanitizeHtml(md.renderer.renderInline(tokens, md.options, env)) : md.renderer.renderInline(tokens, md.options, env)
+    } else {
+      const tokens = md.parse(source, env)
+      const rendered = md.renderer.render(tokens, md.options, env)
+      html = hasRawHtmlToken(tokens) ? sanitizeHtml(rendered) : rendered
+    }
   } catch {
     html = ''
   } finally {
@@ -1586,10 +1593,10 @@ function cachedHighlight(code: string, lang: string, theme: LiveTheme): string {
   if (hit !== undefined) return hit
   const html = highlightCode(code, lang, theme.preset, theme.scheme)
   if (!html) return '' // 语言尚未加载完成，不缓存，等 refresh 后重试
-  const safe = sanitizeHtml(html)
+  // Shiki 自己会转义代码内容，输出里不可能有用户原始标签，不必再过 DOMPurify
   if (highlightCache.size >= HIGHLIGHT_CACHE_LIMIT) highlightCache.clear()
-  highlightCache.set(key, safe)
-  return safe
+  highlightCache.set(key, html)
+  return html
 }
 
 /** 去掉行首的引用标记（支持嵌套），代码内容在引用内需要还原 */
