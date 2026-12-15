@@ -11,16 +11,16 @@ asar: true
 # Windows 安装时注册文件关联：双击 Markdown 文档用本应用打开
 fileAssociations:
   - ext: md
-    name: Markdown Document
+    name: MDViewer.md
     description: Markdown 文档
   - ext: markdown
-    name: Markdown Document
+    name: MDViewer.markdown
     description: Markdown 文档
   - ext: mdown
-    name: Markdown Document
+    name: MDViewer.mdown
     description: Markdown 文档
   - ext: mkd
-    name: Markdown Document
+    name: MDViewer.mkd
     description: Markdown 文档
 win:
   icon: build/icon.ico

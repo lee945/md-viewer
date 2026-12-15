@@ -73,6 +73,13 @@ let prefs: PrefsState = {
 
 const isDev = Boolean(process.env['ELECTRON_RENDERER_URL'])
 
+/** 未打包运行时窗口/任务栏图标用仓库里的 build/icon.png；打包后由 exe 自带图标 */
+function windowIcon(): string | undefined {
+  if (app.isPackaged) return undefined
+  const candidate = path.join(app.getAppPath(), 'build', 'icon.png')
+  return fs.existsSync(candidate) ? candidate : undefined
+}
+
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.avif'])
 
 const IMAGE_MIME_EXT: Record<string, string> = {
@@ -220,6 +227,7 @@ function createDetachedWindow(filePath: string): void {
     show: false,
     backgroundColor: '#22272e',
     title: 'MD Viewer',
+    icon: windowIcon(),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -367,6 +375,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#22272e',
     title: 'MD Viewer',
+    icon: windowIcon(),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
