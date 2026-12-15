@@ -36,9 +36,12 @@ export default function ImageViewer() {
   const imgRef = useRef<HTMLImageElement | null>(null)
   const viewRef = useRef<View>({ scale: 1, x: 0, y: 0 })
   const dragRef = useRef<DragState | null>(null)
+  /** 用户手动缩放/平移过之后，窗口尺寸变化就不再强行重新适应 */
+  const manualRef = useRef(false)
   const [percent, setPercent] = useState(100)
   const [dragging, setDragging] = useState(false)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+  const [failed, setFailed] = useState(false)
 
   const src = viewer?.ref.src ?? null
   const alt = viewer?.ref.alt ?? ''
@@ -72,6 +75,7 @@ export default function ImageViewer() {
       x: (window.innerWidth - width * scale) / 2,
       y: (window.innerHeight - height * scale) / 2
     }
+    manualRef.current = false
     paint()
   }, [paint])
 
@@ -86,6 +90,7 @@ export default function ImageViewer() {
       x: (window.innerWidth - width) / 2,
       y: (window.innerHeight - height) / 2
     }
+    manualRef.current = true
     paint()
   }, [paint])
 
@@ -101,6 +106,7 @@ export default function ImageViewer() {
         x: cx - (cx - view.x) * ratio,
         y: cy - (cy - view.y) * ratio
       }
+      manualRef.current = true
       paint()
     },
     [paint]
@@ -114,6 +120,7 @@ export default function ImageViewer() {
   const panBy = useCallback(
     (dx: number, dy: number) => {
       viewRef.current = { ...viewRef.current, x: viewRef.current.x + dx, y: viewRef.current.y + dy }
+      manualRef.current = true
       paint()
     },
     [paint]
@@ -132,10 +139,22 @@ export default function ImageViewer() {
   useEffect(() => {
     if (!src) return
     viewRef.current = { scale: 1, x: 0, y: 0 }
+    manualRef.current = false
     setSize(null)
+    setFailed(false)
     setDragging(false)
     dragRef.current = null
   }, [src])
+
+  // 窗口尺寸变化：没手动缩放/拖动过就重新适应，手动调过的保持原样
+  useEffect(() => {
+    if (!src) return
+    const onResize = (): void => {
+      if (!manualRef.current) fit()
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [src, fit])
 
   // 图片已解码（命中缓存时 onLoad 不一定触发）就直接适应窗口
   useLayoutEffect(() => {
@@ -252,6 +271,7 @@ export default function ImageViewer() {
       x: drag.baseX + (event.clientX - drag.startX),
       y: drag.baseY + (event.clientY - drag.startY)
     }
+    manualRef.current = true
     paint()
   }
 
@@ -291,15 +311,23 @@ export default function ImageViewer() {
           src={src}
           alt={alt}
           draggable={false}
+          style={failed ? { visibility: 'hidden' } : undefined}
           onLoad={(event) => {
             const img = event.currentTarget
+            setFailed(false)
             setSize({ w: img.naturalWidth, h: img.naturalHeight })
             fit()
           }}
           onError={() => {
-            closeViewer()
+            setFailed(true)
           }}
         />
+        {failed && (
+          <div className="img-viewer-failed" role="status">
+            <div className="img-viewer-failed-title">图片加载失败</div>
+            <div className="img-viewer-failed-name">{localPath ?? name}</div>
+          </div>
+        )}
       </div>
 
       <div className="img-viewer-top">

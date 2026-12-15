@@ -72,7 +72,9 @@ export function openImage(ref: ImageRef): void {
 }
 
 function imageSequenceFor(ref: ImageRef): ImageRef[] {
-  const rendered = Array.from(document.querySelectorAll<HTMLImageElement>('.markdown-body img'))
+  const rendered = Array.from(
+    document.querySelectorAll<HTMLImageElement>('.content .markdown-body img')
+  )
     .map((img) => ({ src: img.currentSrc || img.src, alt: img.alt }))
     .filter((item) => item.src.length > 0)
   if (rendered.some((item) => item.src === ref.src)) return rendered
@@ -104,11 +106,12 @@ export async function saveImage(src: string): Promise<void> {
 
 /**
  * Ctrl+C 复制图片位图：
- * 预览里点选了图片，或者（即时渲染）选区正好圈住一张图片的源码时，
- * 把剪贴板写成位图，而不是 `![](xxx)` 文本。普通文字选区不拦截。
+ * 查看器打开时复制当前这张；预览里点选了图片、或（即时渲染）选区正好圈住一张图片的源码时
+ * 也复制位图；普通文字选区不拦截。
  */
 function copyTarget(): ImageRef | null {
-  if (useImageStore.getState().viewer) return null
+  const viewer = useImageStore.getState().viewer
+  if (viewer) return viewer.ref
   const selection = window.getSelection()
   const text = selection && !selection.isCollapsed ? selection.toString().trim() : ''
   if (text) return imageRefFromSelection(text)
