@@ -30,6 +30,8 @@ import { renderMermaidSvg, mermaidErrorMessage } from '@renderer/markdown/mermai
 import { openImageMenu } from '@renderer/stores/image.store'
 import { openImage } from '@renderer/image/actions'
 
+import { tableSelectionCopy, tableToMarkdown } from './table-copy'
+
 export type LiveMode = 'ir' | 'wysiwyg'
 
 export interface LiveTheme {
@@ -726,136 +728,6 @@ class RenderedHtmlWidget extends WidgetType {
   }
 }
 
-/** 单元格内联 DOM → Markdown，保留常见行内格式 */
-function inlineToMd(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return (node.nodeValue ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ')
-  }
-  if (node.nodeType !== Node.ELEMENT_NODE) return ''
-  const el = node as HTMLElement
-  const inner = Array.from(el.childNodes).map(inlineToMd).join('')
-  switch (el.tagName) {
-    case 'STRONG':
-    case 'B':
-      return inner.trim() ? `**${inner.trim()}**` : inner
-    case 'EM':
-    case 'I':
-      return inner.trim() ? `*${inner.trim()}*` : inner
-    case 'DEL':
-    case 'S':
-    case 'STRIKE':
-      return inner.trim() ? `~~${inner.trim()}~~` : inner
-    case 'CODE':
-      return `\`${(el.textContent ?? '').replace(/\|/g, '\\|')}\``
-    case 'BR':
-      return '<br>'
-    case 'A': {
-      const href = el.getAttribute('href') ?? ''
-      return `[${inner.trim() || href}](${href})`
-    }
-    case 'IMG':
-      return `![${el.getAttribute('alt') ?? ''}](${el.getAttribute('src') ?? ''})`
-    case 'SUB':
-      return `<sub>${inner}</sub>`
-    case 'SUP':
-      return `<sup>${inner}</sup>`
-    case 'MARK':
-      return `<mark>${inner}</mark>`
-    case 'KBD':
-      return `<kbd>${inner}</kbd>`
-    default:
-      return inner
-  }
-}
-
-/** 从源码分隔行解析对齐标记，序列化时沿用 */
-function tableAligns(source: string): string[] {
-  const delim = source.split('\n')[1]?.trim()
-  if (!delim || !delim.includes('-')) return []
-  return delim
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split('|')
-    .map((cell) => {
-      const text = cell.trim()
-      const left = text.startsWith(':')
-      const right = text.endsWith(':')
-      return left && right ? ':---:' : right ? '---:' : left ? ':---' : '---'
-    })
-}
-
-function cellMarkdown(cell: HTMLTableCellElement): string {
-  return Array.from(cell.childNodes)
-    .map(inlineToMd)
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-/** DOM 表格 → Markdown 源码，列数与对齐方式沿用原源码 */
-function tableToMarkdown(table: HTMLTableElement, source: string): string {
-  const rows = Array.from(table.rows).map((row) =>
-    Array.from(row.cells).map((cell) => cellMarkdown(cell as HTMLTableCellElement))
-  )
-  if (rows.length === 0) return source
-  const aligns = tableAligns(source)
-  const cols = Math.max(aligns.length, ...rows.map((row) => row.length), 1)
-  const fit = (cells: string[]): string[] => {
-    const out = cells.slice(0, cols)
-    while (out.length < cols) out.push('')
-    return out
-  }
-  const line = (cells: string[]): string => `| ${cells.join(' | ')} |`
-  const separator = fit(aligns.length ? aligns : new Array(cols).fill('---'))
-  const body = rows.slice(1).map(fit)
-  return [line(fit(rows[0])), line(separator), ...body.map(line)].join('\n')
-}
-
-/**
- * 渲染表格里拖选的单元格 → Markdown 片段（表头 + 分隔行 + 选中的行/列）。
- * 整表选中时直接用 DOM 序列化整表；只框选部分行/列时按列区间裁剪，
- * 让复制结果仍是可直接粘回文档的 Markdown 表格，而不是制表符纯文本。
- */
-function tableSelectionToMarkdown(
-  table: HTMLTableElement,
-  range: InstanceType<typeof window.Range>,
-  source: string
-): string | null {
-  const rows = Array.from(table.rows)
-  if (rows.length === 0) return null
-  const hit = new Set<HTMLTableRowElement>()
-  const colSet = new Set<number>()
-  let selected = 0
-  let total = 0
-  for (const row of rows) {
-    total += row.cells.length
-    Array.from(row.cells).forEach((cell, index) => {
-      if (!range.intersectsNode(cell)) return
-      hit.add(row)
-      colSet.add(index)
-      selected++
-    })
-  }
-  if (selected === 0) return null
-  if (selected >= total) return tableToMarkdown(table, source)
-  const cols: number[] = []
-  const min = Math.min(...Array.from(colSet))
-  const max = Math.max(...Array.from(colSet))
-  for (let i = min; i <= max; i++) cols.push(i)
-  const aligns = tableAligns(source)
-  const line = (cells: string[]): string => `| ${cells.join(' | ')} |`
-  const pick = (row: HTMLTableRowElement): string[] =>
-    cols.map((i) => {
-      const cell = row.cells[i]
-      return cell ? cellMarkdown(cell as HTMLTableCellElement) : ''
-    })
-  const out = [line(pick(rows[0])), line(cols.map((i) => aligns[i] ?? '---'))]
-  for (const row of rows.slice(1)) {
-    if (hit.has(row)) out.push(line(pick(row)))
-  }
-  return out.join('\n')
-}
-
 /**
  * 表格：渲染结果里的单元格可直接编辑（Typora 式），失焦/回车/Esc 时写回 Markdown。
  * 编辑期间不改文档，避免组件重建打断输入法组合；Ctrl/Cmd+点击回退源码态调整结构。
@@ -1508,15 +1380,15 @@ class TableWidget extends WidgetType {
         this.activeCell = selectionCell(table)
       }
     })
-    // 渲染表格里复制选中内容时给出 Markdown 源码，避免落入浏览器默认的制表符纯文本
+    // 表格选区一律复制纯文本（跨格用 Tab 分隔），不再带表头和 Markdown 管线
     wrap.addEventListener('copy', (event) => {
       const sel = window.getSelection()
       if (!sel || sel.isCollapsed || sel.rangeCount === 0) return
       const range = sel.getRangeAt(0)
       if (!wrap.contains(range.startContainer) || !wrap.contains(range.endContainer)) return
-      const md = tableSelectionToMarkdown(table, range, this.source)
-      if (!md) return
-      event.clipboardData?.setData('text/plain', md)
+      const text = tableSelectionCopy(table, range)
+      if (text === null) return
+      event.clipboardData?.setData('text/plain', text)
       // 不让 CodeMirror 的复制处理器再按状态选区覆盖
       event.stopPropagation()
       event.preventDefault()
