@@ -69,53 +69,62 @@ export default function SearchPanel() {
     }, DEBOUNCE_MS)
   }
 
-  if (!workspaceRoot) {
-    return <p className="tree-empty">先打开一个文件夹作为工作区，才能全文搜索。</p>
-  }
+  const hasRoot = Boolean(workspaceRoot)
+  const showResults = hasRoot && query.trim().length > 0
 
   return (
     <div className="search-panel">
       <input
         className="search-input"
         value={query}
-        placeholder="在工作区搜索…"
+        placeholder={hasRoot ? '在工作区搜索…' : '先打开文件夹作为工作区'}
         spellCheck={false}
+        disabled={!hasRoot}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') searchNow()
         }}
       />
-      {searching && <p className="search-hint">搜索中…</p>}
-      {error && <p className="search-hint error">{error}</p>}
-      {!searching && !error && results && (
-        <p className="search-hint">
-          {results.matchCount === 0
-            ? '没有找到匹配'
-            : `${results.files.length} 个文件，${results.matchCount} 处匹配${results.truncated ? '（结果过多，已截断）' : ''}`}
-        </p>
-      )}
-      {results?.files.map((item) => (
-        <div key={item.path} className="search-file">
-          <div className="search-file-name" title={item.path}>
-            <span className="search-file-title">{item.name}</span>
-            <span className="search-file-dir">{relativeDir(workspaceRoot, item.path)}</span>
-          </div>
-          {item.matches.map((match) => (
-            <button
-              key={`${match.line}:${match.column}`}
-              type="button"
-              className="search-match"
-              title={`第 ${match.line} 行`}
-              onClick={() => void openResult(item.path, match)}
-            >
-              <span className="search-line">{match.line}</span>
-              <span className="search-text">
-                <MatchText text={match.text} column={match.displayColumn} length={match.length} />
-              </span>
-            </button>
+      {!hasRoot && <p className="search-hint">先打开一个文件夹作为工作区，才能全文搜索。</p>}
+      {showResults && (
+        <div className="search-results">
+          {searching && <p className="search-hint">搜索中…</p>}
+          {error && <p className="search-hint error">{error}</p>}
+          {!searching && !error && results && (
+            <p className="search-hint">
+              {results.matchCount === 0
+                ? '没有找到匹配'
+                : `${results.files.length} 个文件，${results.matchCount} 处匹配${results.truncated ? '（结果过多，已截断）' : ''}`}
+            </p>
+          )}
+          {results?.files.map((item) => (
+            <div key={item.path} className="search-file">
+              <div className="search-file-name" title={item.path}>
+                <span className="search-file-title">{item.name}</span>
+                <span className="search-file-dir">{relativeDir(workspaceRoot ?? '', item.path)}</span>
+              </div>
+              {item.matches.map((match) => (
+                <button
+                  key={`${match.line}:${match.column}`}
+                  type="button"
+                  className="search-match"
+                  title={`第 ${match.line} 行`}
+                  onClick={() => void openResult(item.path, match)}
+                >
+                  <span className="search-line">{match.line}</span>
+                  <span className="search-text">
+                    <MatchText
+                      text={match.text}
+                      column={match.displayColumn}
+                      length={match.length}
+                    />
+                  </span>
+                </button>
+              ))}
+            </div>
           ))}
         </div>
-      ))}
+      )}
     </div>
   )
 }

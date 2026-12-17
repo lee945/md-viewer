@@ -124,8 +124,24 @@ const editorTheme = EditorView.theme({
   '.cm-selectionMatch': {
     backgroundColor: 'color-mix(in srgb, var(--accent) 15%, transparent)'
   },
-  '.cm-panel.cm-search': { color: 'var(--text)' },
-  '.cm-panel.cm-search label': { color: 'var(--text)' },
+  // 查找/替换面板：默认控件太挤，统一放大，并改成 flex 自动换行
+  '.cm-panel.cm-search': {
+    color: 'var(--text)',
+    padding: '10px 40px 12px 12px',
+    fontSize: '13px'
+  },
+  '.cm-panel.cm-search .cm-search': {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '8px'
+  },
+  '.cm-panel.cm-search .cm-search br': { display: 'none' },
+  '.cm-panel.cm-search label': {
+    color: 'var(--text)',
+    fontSize: '12px',
+    whiteSpace: 'nowrap'
+  },
   // CM 基础主题给按钮铺了浅色渐变（且不随明暗主题变化），深色下会变成浅底浅字；
   // 用 background 简写清掉渐变，统一走主题变量
   '.cm-panel.cm-search input, .cm-panel.cm-search button': {
@@ -133,9 +149,19 @@ const editorTheme = EditorView.theme({
     backgroundImage: 'none',
     border: '1px solid var(--border)',
     color: 'var(--text)',
-    borderRadius: '4px',
-    padding: '2px 6px'
+    borderRadius: '6px',
+    padding: '5px 9px',
+    fontSize: '13px',
+    margin: '0'
   },
+  '.cm-panel.cm-search input.cm-textfield': {
+    width: 'min(340px, 100%)',
+    minWidth: '160px',
+    padding: '6px 10px',
+    fontSize: '14px'
+  },
+  '.cm-panel.cm-search input[type=checkbox]': { padding: '0', margin: '0' },
+  '.cm-panel.cm-search button.cm-button': { whiteSpace: 'nowrap' },
   '.cm-panel.cm-search button:hover': {
     background: 'var(--bg-hover)',
     backgroundImage: 'none'

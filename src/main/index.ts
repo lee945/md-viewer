@@ -27,10 +27,13 @@ import { clearDraft, isDraftKey, listDrafts, readDraft, writeDraft } from './ser
 import { DirWatchers, FileWatcher, type WatchFactory } from './services/watcher'
 import {
   applyWorkspace,
+  dropWorkspace,
   getWorkspaceRoot,
   isInsideWorkspace,
+  listWorkspaceRoots,
   resolveExistingDir
 } from './services/workspace'
+import { isPathInside } from '../shared/paths'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -106,7 +109,7 @@ async function uniqueAssetName(dir: string, base: string, ext: string): Promise<
 }
 
 /** 按偏好决定图片保存目录；ask 模式弹出目录选择（限工作区内），取消返回 null */
-async function resolveImageDir(docPath: string): Promise<string | null> {
+async function resolveImageDir(docPath: string, owner: number): Promise<string | null> {
   const docDir = path.dirname(docPath)
   if (prefs.imageSaveMode === 'ask') {
     const win = BrowserWindow.getFocusedWindow() ?? mainWindow
@@ -118,7 +121,7 @@ async function resolveImageDir(docPath: string): Promise<string | null> {
     if (result.canceled || result.filePaths.length === 0) return null
     const chosen = path.resolve(result.filePaths[0])
     // 图片必须能被 md-asset 协议提供，否则预览无法显示
-    if (!isInsideWorkspace(chosen)) {
+    if (!isInsideWorkspace(owner, chosen)) {
       throw Object.assign(new Error('图片目录必须位于工作区内'), { code: 'EACCES' })
     }
     return chosen
@@ -144,17 +147,38 @@ const watchFactory: WatchFactory = (target, onChange) => {
   }
 }
 
-const dirWatchers = new DirWatchers(watchFactory, (dir) => {
-  mainWindow?.webContents.send(IPC.dirChanged, dir)
-})
-const fileWatcher = new FileWatcher(watchFactory, (path) => {
-  mainWindow?.webContents.send(IPC.fileChanged, path)
-})
+function broadcast(channel: string, payload: unknown): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload)
+  }
+}
 
-function setWorkspaceRoot(root: string | null): void {
-  applyWorkspace(root)
-  // 换工作区后旧目录监听全部作废，新目录随 listDir 重新注册
-  dirWatchers.clear()
+const dirWatchers = new DirWatchers(watchFactory, (dir) => broadcast(IPC.dirChanged, dir))
+
+// 每个窗口盯自己当前打开的文件，外部改动时广播（渲染进程按当前文件过滤）
+const fileWatchers = new Map<number, FileWatcher>()
+
+function watchFileFor(owner: number, filePath: string): void {
+  let watcher = fileWatchers.get(owner)
+  if (!watcher) {
+    watcher = new FileWatcher(watchFactory, (path) => broadcast(IPC.fileChanged, path))
+    fileWatchers.set(owner, watcher)
+  }
+  watcher.set(filePath)
+}
+
+/** 窗口关闭：摘掉它的文件监听与工作区根 */
+function forgetWindowResources(owner: number): void {
+  fileWatchers.get(owner)?.clear()
+  fileWatchers.delete(owner)
+  dropWorkspace(owner)
+}
+
+function setWorkspaceRoot(root: string | null, owner: number): void {
+  applyWorkspace(owner, root)
+  // 不再被任何窗口的工作区覆盖的目录监听作废，其余窗口的监听保留
+  const roots = listWorkspaceRoots()
+  dirWatchers.removeWhere((dir) => !roots.some((item) => isPathInside(item, dir)))
 }
 
 function isAppUrl(url: string): boolean {
@@ -169,7 +193,7 @@ function isTrusted(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): 
 
 function updateTitle(): void {
   if (!mainWindow) return
-  const root = getWorkspaceRoot()
+  const root = getWorkspaceRoot(mainWindow.webContents.id)
   const name = currentFilePath ? path.basename(currentFilePath) : root ? path.basename(root) : null
   const prefix = rendererDirty ? '● ' : ''
   mainWindow.setTitle(name ? `${prefix}${name} — MD Viewer` : 'MD Viewer')
@@ -218,7 +242,7 @@ async function promptDetachedClose(win: BrowserWindow, contentsId: number): Prom
 }
 
 /** 在独立窗口打开文档：文件路径通过查询参数交给渲染进程 */
-function createDetachedWindow(filePath: string): void {
+function createDetachedWindow(filePath: string, workspaceRoot: string | null): void {
   const win = new BrowserWindow({
     width: 1200,
     height: 820,
@@ -239,6 +263,8 @@ function createDetachedWindow(filePath: string): void {
     }
   })
   const contentsId = win.webContents.id
+  // 这个窗口自己的工作区：区外文件开的新窗口就是该文件所在目录，其余情况继承请求方
+  applyWorkspace(contentsId, workspaceRoot)
   win.once('ready-to-show', () => win.show())
   win.on('close', (event) => {
     const state = detachedState(contentsId)
@@ -248,6 +274,7 @@ function createDetachedWindow(filePath: string): void {
   })
   win.on('closed', () => {
     detachedWindows.delete(contentsId)
+    forgetWindowResources(contentsId)
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
@@ -320,29 +347,43 @@ function errorResult(err: unknown): IpcResult<never> {
   }
 }
 
-async function openFileByPath(filePath: string): Promise<IpcResult<FileOpenResult>> {
+async function openFileByPath(
+  filePath: string,
+  owner: number
+): Promise<IpcResult<FileOpenResult>> {
   try {
     const info = await readMarkdownFile(filePath)
-    // 核心不变量：当前文件永远在工作区内；越界时把根切到文件所在目录
-    if (!isInsideWorkspace(info.path)) setWorkspaceRoot(path.dirname(info.path))
-    const workspaceRoot = getWorkspaceRoot() ?? path.dirname(info.path)
-    fileWatcher.set(info.path)
-    currentFilePath = info.path
-    rendererDirty = false
-    updateTitle()
+    const currentRoot = getWorkspaceRoot(owner)
+    if (!currentRoot) {
+      // 还没有工作区（第一次打开）：文件所在目录成为这个窗口的工作区
+      setWorkspaceRoot(path.dirname(info.path), owner)
+    } else if (!isInsideWorkspace(owner, info.path)) {
+      // 当前工作区以外的文件：不动这个窗口的工作区，另开一个窗口（工作区 = 该文件所在目录）
+      createDetachedWindow(info.path, path.dirname(info.path))
+      return { ok: false, error: '文件不在当前工作区，已在新窗口打开', code: 'EEXTERNAL' }
+    }
+    const workspaceRoot = getWorkspaceRoot(owner) ?? path.dirname(info.path)
+    watchFileFor(owner, info.path)
+    if (mainWindow && mainWindow.webContents.id === owner) {
+      currentFilePath = info.path
+      rendererDirty = false
+      updateTitle()
+    }
     return { ok: true, data: { file: info, workspaceRoot } }
   } catch (err) {
     return errorResult(err)
   }
 }
 
-async function applyWorkspacePath(dirPath: string): Promise<IpcResult<string>> {
+async function applyWorkspacePath(dirPath: string, owner: number): Promise<IpcResult<string>> {
   try {
     const root = await resolveExistingDir(dirPath)
-    setWorkspaceRoot(root)
-    currentFilePath = null
-    rendererDirty = false
-    updateTitle()
+    setWorkspaceRoot(root, owner)
+    if (mainWindow && mainWindow.webContents.id === owner) {
+      currentFilePath = null
+      rendererDirty = false
+      updateTitle()
+    }
     return { ok: true, data: root }
   } catch (err) {
     return errorResult(err)
@@ -435,7 +476,7 @@ function registerIpc(): void {
       ]
     })
     if (result.canceled || result.filePaths.length === 0) return { ok: true, data: null }
-    return openFileByPath(result.filePaths[0])
+    return openFileByPath(result.filePaths[0], event.sender.id)
   })
 
   ipcMain.handle(IPC.openPath, async (event, filePath: unknown) => {
@@ -443,7 +484,7 @@ function registerIpc(): void {
     if (typeof filePath !== 'string' || filePath.length === 0) {
       return { ok: false, error: '无效的文件路径' }
     }
-    return openFileByPath(filePath)
+    return openFileByPath(filePath, event.sender.id)
   })
 
   ipcMain.handle(IPC.openWorkspaceDialog, async (event) => {
@@ -454,7 +495,7 @@ function registerIpc(): void {
       properties: ['openDirectory']
     })
     if (result.canceled || result.filePaths.length === 0) return { ok: true, data: null }
-    return applyWorkspacePath(result.filePaths[0])
+    return applyWorkspacePath(result.filePaths[0], event.sender.id)
   })
 
   ipcMain.handle(IPC.openWorkspace, async (event, dirPath: unknown) => {
@@ -462,12 +503,12 @@ function registerIpc(): void {
     if (typeof dirPath !== 'string' || dirPath.length === 0 || dirPath.includes('\0')) {
       return { ok: false, error: '无效的文件夹路径' }
     }
-    return applyWorkspacePath(dirPath)
+    return applyWorkspacePath(dirPath, event.sender.id)
   })
 
   ipcMain.handle(IPC.getWorkspace, (event) => {
     if (!isTrusted(event)) return { ok: false, error: '未授权的调用来源' }
-    return { ok: true, data: getWorkspaceRoot() }
+    return { ok: true, data: getWorkspaceRoot(event.sender.id) }
   })
 
   ipcMain.handle(IPC.takeStartupFile, () => {
@@ -481,7 +522,7 @@ function registerIpc(): void {
     if (typeof dirPath !== 'string' || dirPath.length === 0) {
       return { ok: false, error: '无效的目录路径' }
     }
-    const root = getWorkspaceRoot()
+    const root = getWorkspaceRoot(event.sender.id)
     if (!root) return { ok: false, error: '尚未打开工作区' }
     try {
       const entries = await listDirectory(root, dirPath)
@@ -501,9 +542,9 @@ function registerIpc(): void {
       return { ok: false, error: '请输入名称' }
     }
     if (typeof isDir !== 'boolean') return { ok: false, error: '无效的参数' }
-    const root = getWorkspaceRoot()
+    const root = getWorkspaceRoot(event.sender.id)
     if (!root) return { ok: false, error: '尚未打开工作区' }
-    if (!isInsideWorkspace(dirPath)) return { ok: false, error: '目录不在工作区内' }
+    if (!isInsideWorkspace(event.sender.id, dirPath)) return { ok: false, error: '目录不在工作区内' }
     try {
       return { ok: true, data: { path: await createEntry(root, dirPath, name, isDir) } }
     } catch (err) {
@@ -519,9 +560,11 @@ function registerIpc(): void {
     if (typeof newName !== 'string' || newName.trim().length === 0) {
       return { ok: false, error: '请输入新的名称' }
     }
-    const root = getWorkspaceRoot()
+    const root = getWorkspaceRoot(event.sender.id)
     if (!root) return { ok: false, error: '尚未打开工作区' }
-    if (!isInsideWorkspace(targetPath)) return { ok: false, error: '路径不在工作区内' }
+    if (!isInsideWorkspace(event.sender.id, targetPath)) {
+      return { ok: false, error: '路径不在工作区内' }
+    }
     try {
       return { ok: true, data: { path: await renameEntry(root, targetPath, newName) } }
     } catch (err) {
@@ -534,7 +577,9 @@ function registerIpc(): void {
     if (typeof targetPath !== 'string' || targetPath.length === 0 || targetPath.includes('\0')) {
       return { ok: false, error: '无效的路径' }
     }
-    if (!isInsideWorkspace(targetPath)) return { ok: false, error: '路径不在工作区内' }
+    if (!isInsideWorkspace(event.sender.id, targetPath)) {
+      return { ok: false, error: '路径不在工作区内' }
+    }
     const win = BrowserWindow.fromWebContents(event.sender)
     const name = path.basename(targetPath)
     const confirmed = await dialog.showMessageBox(win ?? mainWindow!, {
@@ -559,15 +604,31 @@ function registerIpc(): void {
   ipcMain.on(IPC.showInFolder, (event, target: unknown) => {
     if (!isTrusted(event)) return
     if (typeof target !== 'string' || target.length === 0 || target.includes('\0')) return
-    if (!isInsideWorkspace(target)) return
+    if (!isInsideWorkspace(event.sender.id, target)) return
     shell.showItemInFolder(path.resolve(target))
+  })
+
+  // 从侧栏把文件/文件夹拖出去：交给系统做原生拖动，资源管理器 / 聊天窗口能拿到真实文件
+  ipcMain.on(IPC.startDrag, async (event, target: unknown) => {
+    if (!isTrusted(event)) return
+    if (typeof target !== 'string' || target.length === 0 || target.includes('\0')) return
+    if (!isInsideWorkspace(event.sender.id, target)) return
+    const filePath = path.resolve(target)
+    try {
+      let icon = await app.getFileIcon(filePath, { size: 'normal' })
+      if (icon.isEmpty()) icon = await app.getFileIcon(process.execPath, { size: 'normal' })
+      if (icon.isEmpty()) return
+      event.sender.startDrag({ file: filePath, icon })
+    } catch {
+      // 文件已被删除等情况下拖不出去，忽略即可
+    }
   })
 
   ipcMain.on(IPC.openInNewWindow, (event, target: unknown) => {
     if (!isTrusted(event)) return
     if (typeof target !== 'string' || target.length === 0 || target.includes('\0')) return
-    if (!isInsideWorkspace(target)) return
-    createDetachedWindow(path.resolve(target))
+    if (!isInsideWorkspace(event.sender.id, target)) return
+    createDetachedWindow(path.resolve(target), getWorkspaceRoot(event.sender.id))
   })
 
   ipcMain.handle(IPC.workspaceSearch, async (event, query: unknown) => {
@@ -575,7 +636,7 @@ function registerIpc(): void {
     if (typeof query !== 'string' || query.trim().length === 0 || query.length > 200) {
       return { ok: false, error: '无效的搜索关键词' }
     }
-    const root = getWorkspaceRoot()
+    const root = getWorkspaceRoot(event.sender.id)
     if (!root) return { ok: false, error: '尚未打开工作区' }
     try {
       return { ok: true, data: await searchWorkspace(root, query) }
@@ -589,7 +650,7 @@ function registerIpc(): void {
     if (typeof filePath !== 'string' || filePath.length === 0 || filePath.includes('\0')) {
       return { ok: false, error: '无效的文件路径' }
     }
-    if (!isInsideWorkspace(filePath)) return { ok: false, error: '文件不在工作区内' }
+    if (!isInsideWorkspace(event.sender.id, filePath)) return { ok: false, error: '文件不在工作区内' }
     try {
       return { ok: true, data: await readMarkdownFile(filePath) }
     } catch (err) {
@@ -605,7 +666,9 @@ function registerIpc(): void {
         return { ok: false, error: '无效的文件路径' }
       }
       if (typeof content !== 'string') return { ok: false, error: '无效的文件内容' }
-      if (!isInsideWorkspace(filePath)) return { ok: false, error: '文件不在工作区内' }
+      if (!isInsideWorkspace(event.sender.id, filePath)) {
+        return { ok: false, error: '文件不在工作区内' }
+      }
       const m = (typeof meta === 'object' && meta !== null ? meta : null) as Partial<SaveMeta> | null
       if (
         !m ||
@@ -623,7 +686,7 @@ function registerIpc(): void {
           typeof expectedMtime === 'number' ? expectedMtime : undefined
         )
         // rename 后旧监听可能失效，重新挂载
-        fileWatcher.set(info.path)
+        watchFileFor(event.sender.id, info.path)
         return { ok: true, data: info }
       } catch (err) {
         return errorResult(err)
@@ -691,7 +754,7 @@ function registerIpc(): void {
     if (typeof filePath !== 'string' || filePath.length === 0 || filePath.includes('\0')) {
       return { ok: false, error: '无效的路径' }
     }
-    if (!isInsideWorkspace(filePath)) return { ok: false, error: '文件不在工作区内' }
+    if (!isInsideWorkspace(event.sender.id, filePath)) return { ok: false, error: '文件不在工作区内' }
     const ext = path.extname(filePath).toLowerCase()
     if (!IMAGE_EXTENSIONS.has(ext)) return { ok: false, error: '不支持的图片格式' }
     const mime =
@@ -847,7 +910,7 @@ function registerIpc(): void {
     if (typeof srcPath !== 'string' || !path.isAbsolute(srcPath)) {
       return { ok: false, error: '无效的图片路径' }
     }
-    if (typeof docPath !== 'string' || !isInsideWorkspace(docPath)) {
+    if (typeof docPath !== 'string' || !isInsideWorkspace(event.sender.id, docPath)) {
       return { ok: false, error: '文档不在工作区内' }
     }
     const ext = path.extname(srcPath).toLowerCase()
@@ -855,7 +918,7 @@ function registerIpc(): void {
     try {
       const stat = await fs.promises.stat(srcPath)
       if (!stat.isFile()) return { ok: false, error: '不是文件' }
-      const dir = await resolveImageDir(docPath)
+      const dir = await resolveImageDir(docPath, event.sender.id)
       if (!dir) return { ok: false, error: '已取消' }
       await fs.promises.mkdir(dir, { recursive: true })
       const base = path.basename(srcPath, ext).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'image'
@@ -876,11 +939,11 @@ function registerIpc(): void {
       if (data.byteLength > 50 * 1024 * 1024) return { ok: false, error: '图片过大（超过 50MB）' }
       const ext = typeof mime === 'string' ? IMAGE_MIME_EXT[mime] : undefined
       if (!ext) return { ok: false, error: '不支持的图片格式' }
-      if (typeof docPath !== 'string' || !isInsideWorkspace(docPath)) {
+      if (typeof docPath !== 'string' || !isInsideWorkspace(event.sender.id, docPath)) {
         return { ok: false, error: '文档不在工作区内' }
       }
       try {
-        const dir = await resolveImageDir(docPath)
+        const dir = await resolveImageDir(docPath, event.sender.id)
         if (!dir) return { ok: false, error: '已取消' }
         await fs.promises.mkdir(dir, { recursive: true })
         const base = `pasted-${Date.now()}`
@@ -998,7 +1061,8 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     dirWatchers.clear()
-    fileWatcher.clear()
+    for (const watcher of fileWatchers.values()) watcher.clear()
+    fileWatchers.clear()
   })
 
   app.on('window-all-closed', () => {

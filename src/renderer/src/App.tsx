@@ -4,6 +4,7 @@ import { useAppStore, registerContentGetter } from './stores/app.store'
 import { useReadingStore } from './stores/reading.store'
 import { samePath } from './stores/persist'
 import Sidebar from './components/Sidebar'
+import OutlinePanel from './components/OutlinePanel'
 import TabBar from './components/TabBar'
 import StatusBar from './components/StatusBar'
 import Preview from './components/Preview'
@@ -27,6 +28,7 @@ import { FONT_STACKS } from '@shared/reading'
 import { shouldAutoSave } from './editor/autosave'
 import { DRAFT_WRITE_DELAY_MS, formatDraftTime, shouldOfferRecovery } from './stores/drafts'
 import { paletteToVars, themeVarsCss, THEMES } from '@shared/themes'
+import { normalizeNewlines } from '@shared/text'
 
 /** 复用同一个 <style> 元素，避免每次主题变化都往 head 里堆节点 */
 function ensureStyle(id: string): HTMLStyleElement {
@@ -396,7 +398,9 @@ export default function App() {
           if (result.code === 'ENOENT') setExternal({ path, deleted: true })
           return
         }
-        if (result.data.content !== latest.content) setExternal({ path, deleted: false })
+        if (normalizeNewlines(result.data.content) !== normalizeNewlines(latest.content)) {
+          setExternal({ path, deleted: false })
+        }
       })
     })
     return off
@@ -483,6 +487,7 @@ export default function App() {
                 <Welcome />
               )}
             </div>
+            {file && <OutlinePanel />}
           </>
         ) : (
           <Welcome />

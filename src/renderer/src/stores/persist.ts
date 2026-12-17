@@ -109,6 +109,26 @@ export function keepTabsUpTo(paths: string[], path: string): string[] {
   return index < 0 ? paths : paths.slice(0, index + 1)
 }
 
+/**
+ * 打开文档后标签列表怎么变：
+ * - 已经在这个路径的标签里：原样（切过去就好）
+ * - replaceCurrent：替换当前文档所在的标签（没有当前文档 / 找不到就追加）
+ * - 否则：追加到末尾，超过上限丢弃最早的
+ */
+export function nextTabsAfterOpen(
+  paths: string[],
+  current: string | null,
+  next: string,
+  replaceCurrent: boolean
+): string[] {
+  if (paths.some((item) => samePath(item, next))) return paths
+  if (replaceCurrent && current) {
+    const index = paths.findIndex((item) => samePath(item, current))
+    if (index >= 0) return paths.map((item, i) => (i === index ? next : item))
+  }
+  return [...paths, next].slice(0, TABS_LIMIT)
+}
+
 const SCROLLS_KEY = 'mdv.scrolls'
 const SCROLL_LIMIT = 200
 

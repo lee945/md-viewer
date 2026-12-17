@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { tableSelectionCopy } from '@renderer/editor/table-copy'
+import { sameTableData, tableSelectionCopy } from '@renderer/editor/table-copy'
 
 function makeTable(): HTMLTableElement {
   const table = document.createElement('table')
@@ -90,5 +90,19 @@ describe('tableSelectionCopy', () => {
     range.setStart(outside, 0)
     range.setEnd(outside, 1)
     expect(tableSelectionCopy(table, range)).toBeNull()
+  })
+})
+
+describe('sameTableData（表格数据比较，忽略纯格式差异）', () => {
+  it('只有分隔行写法不同 → 相同', () => {
+    const compact = ['| a | b |', '|---|---|', '| 1 | 2 |'].join('\n')
+    const spaced = ['| a | b |', '| --- | --- |', '| 1 | 2 |'].join('\n')
+    expect(sameTableData(compact, spaced)).toBe(true)
+  })
+
+  it('单元格文本变了 → 不同', () => {
+    const a = ['| a | b |', '|---|---|', '| 1 | 2 |'].join('\n')
+    const b = ['| a | b |', '|---|---|', '| 1 | 3 |'].join('\n')
+    expect(sameTableData(a, b)).toBe(false)
   })
 })

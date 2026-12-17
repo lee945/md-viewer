@@ -25,6 +25,7 @@ export const IPC = {
   fsRename: 'fs:rename',
   fsDelete: 'fs:delete',
   showInFolder: 'shell:show-in-folder',
+  startDrag: 'shell:start-drag',
   openInNewWindow: 'app:open-in-new-window',
   workspaceSearch: 'workspace:search',
   fileChanged: 'fs:file-changed',

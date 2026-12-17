@@ -69,6 +69,7 @@ export default function FileTree() {
   const workspaceRoot = useAppStore((s) => s.workspaceRoot)
   const dirty = useAppStore((s) => s.dirty)
   const openPath = useAppStore((s) => s.openPath)
+  const openPathInCurrentTab = useAppStore((s) => s.openPathInCurrentTab)
   const openWorkspaceDialog = useAppStore((s) => s.openWorkspaceDialog)
   const closeFile = useAppStore((s) => s.closeFile)
   const setError = useAppStore((s) => s.setError)
@@ -233,7 +234,7 @@ export default function FileTree() {
           return next
         })
         refresh()
-        if (isCurrent) await openPath(result.data.path)
+        if (isCurrent) await openPathInCurrentTab(result.data.path)
         return
       }
       const isDir = prompt.mode === 'dir'
@@ -298,6 +299,11 @@ export default function FileTree() {
               className="tree-row tree-dir"
               style={{ paddingLeft: 6 + depth * 14 }}
               title={entry.path}
+              draggable
+              onDragStart={(event) => {
+                event.preventDefault()
+                window.api.startDrag(entry.path)
+              }}
               onClick={() => toggle(entry)}
               onContextMenu={(event) => openMenu(event, entry.path, entry)}
             >
@@ -315,7 +321,12 @@ export default function FileTree() {
           className={`tree-row tree-file${file && entry.path === file.path ? ' active' : ''}`}
           style={{ paddingLeft: 22 + depth * 14 }}
           title={entry.path}
-          onClick={() => void openPath(entry.path)}
+          draggable
+          onDragStart={(event) => {
+            event.preventDefault()
+            window.api.startDrag(entry.path)
+          }}
+          onClick={() => void openPathInCurrentTab(entry.path)}
           onContextMenu={(event) => openMenu(event, parentDir(entry.path), entry)}
         >
           <span className="tree-file-icon" aria-hidden="true" />
@@ -362,15 +373,27 @@ export default function FileTree() {
                 打开文件位置
               </button>
               {!menu.entry.isDir && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.api.openInNewWindow(menu.entry!.path)
-                    setMenu(null)
-                  }}
-                >
-                  在新窗口打开
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const path = menu.entry!.path
+                      setMenu(null)
+                      void openPath(path)
+                    }}
+                  >
+                    新建标签页
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.api.openInNewWindow(menu.entry!.path)
+                      setMenu(null)
+                    }}
+                  >
+                    在新窗口打开
+                  </button>
+                </>
               )}
               <div className="tree-menu-sep" />
               <button

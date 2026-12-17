@@ -2,10 +2,11 @@ import { protocol } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-let allowedRoot: string | null = null
+let allowedRoots: string[] = []
 
-export function setAssetRoot(dir: string | null): void {
-  allowedRoot = dir ? path.resolve(dir) : null
+/** 所有打开窗口的工作区根；md-asset 协议按并集放行（每个窗口有自己的工作区） */
+export function setAssetRoots(roots: string[]): void {
+  allowedRoots = roots.map((root) => path.resolve(root))
 }
 
 const MIME: Record<string, string> = {
@@ -30,19 +31,21 @@ export function registerAssetProtocol(): void {
     try {
       const url = new URL(request.url)
       const rawPath = url.searchParams.get('p')
-      if (!rawPath || !allowedRoot) {
+      if (!rawPath || allowedRoots.length === 0) {
         return new Response('not found', { status: 404 })
       }
 
       const target = path.resolve(rawPath)
-      if (!isInside(allowedRoot, target)) {
+      if (!allowedRoots.some((root) => isInside(root, target))) {
         return new Response('forbidden', { status: 403 })
       }
 
       // 符号链接可能指向工作区外，按真实路径再校验一次
-      const realRoot = await fs.realpath(allowedRoot)
       const realTarget = await fs.realpath(target)
-      if (!isInside(realRoot, realTarget)) {
+      const realRoots = await Promise.all(
+        allowedRoots.map((root) => fs.realpath(root).catch(() => null))
+      )
+      if (!realRoots.some((root) => root !== null && isInside(root, realTarget))) {
         return new Response('forbidden', { status: 403 })
       }
 

@@ -75,6 +75,9 @@ const api: DesktopAPI = {
   showInFolder: (targetPath: string) => {
     ipcRenderer.send(IPC.showInFolder, targetPath)
   },
+  startDrag: (targetPath: string) => {
+    ipcRenderer.send(IPC.startDrag, targetPath)
+  },
   openInNewWindow: (filePath: string) => {
     ipcRenderer.send(IPC.openInNewWindow, filePath)
   },

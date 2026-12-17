@@ -43,7 +43,7 @@ Get the Windows build from [Releases](https://github.com/lee945/md-viewer/releas
 - **Crash recovery**: drafts of unsaved changes go to the app data folder; after an abnormal exit the next open offers "restore draft / discard"
 - **External change detection**: a banner appears when another program modifies or deletes the file
 - **File watching**: the file tree refreshes when files are added or removed
-- **Tabs don't pile up**: on startup only the last document reopens (turn on File → Restore tabs at startup if you want them back). Right-click a tab to close / close others / close to the right / close all; middle-click closes; File → Close all tabs
+- **Tabs don't pile up**: on startup only the last document reopens (turn on File → Restore tabs at startup if you want them back). Clicking a file in the tree opens it in the current tab (or switches to its existing tab); right-click it and choose **New tab** to add one, or **Open in new window**. Right-click a tab to close / close others / close to the right / close all; middle-click closes; File → Close all tabs
 
 ### Reading
 
@@ -53,8 +53,8 @@ Get the Windows build from [Releases](https://github.com/lee945/md-viewer/releas
 - **Callouts**: GitHub-style `> [!NOTE]` / `[!TIP]` / `[!IMPORTANT]` / `[!WARNING]` / `[!CAUTION]`, with custom titles
 - **Encoding detection**: UTF-8 (with / without BOM), UTF-16, GBK / GB18030 — Chinese documents do not turn into mojibake
 - **Local images**: served through the `md-asset` custom protocol, restricted to the document's folder; double-click to view, click + `Ctrl+C` copies the bitmap
-- **Workspace**: open a folder as a workspace, recent files / recent workspaces; the current file always lives inside the workspace
-- **Two sidebar tabs**: outline (follows scrolling, click to jump) / file tree (expand folders, click to open)
+- **Workspace**: every window has its own workspace (File → Open folder… to switch); the saved workspace reopens on launch; opening a file outside the workspace opens it in a **new window** (whose workspace is that file's folder) instead of replacing the current window's workspace; recent files / recent workspaces
+- **Sidebar**: the left **Files** panel holds the always-visible search box on top and the file tree below; the right **Outline** panel follows scrolling and jumps on click. Each side has a collapse button that shrinks it to a narrow strip; files and folders can be dragged straight out of the tree into Explorer or other apps as real files
 - **Reading settings**: font size, font family (default / Song / Kai), line height, content width presets
 - **Status bar**: live word / character / line stats, click for details; one-click focus mode (dim non-current paragraphs) and typewriter mode (cursor line stays centered)
 - **Reading memory**: per-file scroll positions (instant render / WYSIWYG and split preview are remembered separately), reading progress bar at the top

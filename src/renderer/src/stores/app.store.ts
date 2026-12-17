@@ -12,6 +12,7 @@ import type {
 import { isPathInside } from '@shared/paths'
 import { normalizeAutoSaveMinutes } from '@renderer/editor/autosave'
 import { normalizePreset, type ThemePreset } from '@shared/themes'
+import { normalizeNewlines, isContentDirty } from '@shared/text'
 import {
   keepOnlyTab,
   keepTabsUpTo,
@@ -20,6 +21,7 @@ import {
   loadRecentWorkspaces,
   loadTabs,
   loadWorkspace,
+  nextTabsAfterOpen,
   pruneRecent,
   pushRecent,
   samePath,
@@ -35,8 +37,6 @@ export interface OutlineItem {
   level: number
   text: string
 }
-
-export type SidebarTab = 'outline' | 'files' | 'search'
 
 /** 点击搜索结果后待执行的编辑器定位 */
 export interface SearchJump {
@@ -67,7 +67,6 @@ interface AppState {
   saving: boolean
   outline: OutlineItem[]
   activeId: string | null
-  sidebarTab: SidebarTab
   recentFiles: RecentEntry[]
   recentWorkspaces: RecentEntry[]
   /** 打开标签页的绝对路径（最近打开顺序） */
@@ -82,6 +81,8 @@ interface AppState {
   bootstrap(): Promise<void>
   openDialog(): Promise<void>
   openPath(path: string): Promise<void>
+  /** 在"当前标签"里打开：已有该文件的标签就切过去，否则替换当前标签（不新增标签） */
+  openPathInCurrentTab(path: string): Promise<void>
   switchTab(path: string): Promise<void>
   closeTab(path: string): Promise<void>
   /** 只留这一个标签（必要时先切过去） */
@@ -116,7 +117,6 @@ interface AppState {
   setError(message: string): void
   setOutline(outline: OutlineItem[]): void
   setActiveId(id: string | null): void
-  setSidebarTab(tab: SidebarTab): void
   setSearchQuery(query: string): void
   runSearch(): Promise<void>
   openSearchResult(path: string, match: SearchMatch): Promise<void>
@@ -131,7 +131,6 @@ const THEME_KEY = 'mdv.theme'
 const RESTORE_TABS_KEY = 'mdv.restoreTabs'
 const PRESET_KEY = 'mdv.theme-preset'
 const CUSTOM_THEME_KEY = 'mdv.custom-theme'
-const SIDEBAR_TAB_KEY = 'mdv.sidebarTab'
 const VIEW_MODE_KEY = 'mdv.viewMode'
 const IMAGE_SAVE_KEY = 'mdv.image-save'
 
@@ -208,11 +207,6 @@ function initialViewMode(): ViewMode {
   return 'ir'
 }
 
-function initialSidebarTab(): SidebarTab {
-  const saved = localStorage.getItem(SIDEBAR_TAB_KEY)
-  return saved === 'files' || saved === 'search' ? saved : 'outline'
-}
-
 function initialImageSaveMode(): ImageSaveMode {
   const saved = localStorage.getItem(IMAGE_SAVE_KEY)
   if (saved === 'assets' || saved === 'ask') return saved
@@ -225,27 +219,38 @@ function initialAutoSaveMinutes(): number {
   return normalizeAutoSaveMinutes(localStorage.getItem(AUTO_SAVE_KEY))
 }
 
-function applyFile(get: GetState, set: SetState, data: FileOpenResult): void {
+function applyFile(
+  get: GetState,
+  set: SetState,
+  data: FileOpenResult,
+  options?: { replaceCurrent?: boolean }
+): void {
   const recentFiles = pushRecent(get().recentFiles, { path: data.file.path, time: Date.now() })
   saveRecentFiles(recentFiles)
-  saveWorkspace(data.workspaceRoot)
+  // 独立窗口不写"上次的工作区"：主窗口的工作区才是启动时要自动打开的那个
+  if (!detachedWindow) saveWorkspace(data.workspaceRoot)
   if (!detachedWindow) saveLastFile(data.file.path)
   const existingTabs = get().tabs
-  const tabIndex = existingTabs.findIndex((tab) => samePath(tab, data.file.path))
-  // 已打开的文档保持原位，只有新文档追加到末尾
-  const nextTabs =
-    tabIndex >= 0 ? existingTabs : [...existingTabs, data.file.path].slice(-20)
+  // 已打开的文档保持原位；默认追加到末尾，replaceCurrent 时替换当前文档所在的标签
+  const nextTabs = nextTabsAfterOpen(
+    existingTabs,
+    get().file?.path ?? null,
+    data.file.path,
+    options?.replaceCurrent === true
+  )
   if (!detachedWindow) saveTabs(nextTabs)
   const previousRoot = get().workspaceRoot
   const workspaceChanged =
     !previousRoot || !samePath(previousRoot, data.workspaceRoot)
+  // 编辑器内部是 LF：磁盘上是 CRLF 时先归一化，避免一打开就被当成"有改动"
+  const content = normalizeNewlines(data.file.content)
   set({
-    file: data.file,
+    file: { ...data.file, content },
     workspaceRoot: data.workspaceRoot,
     recentFiles,
     tabs: nextTabs,
     loading: false,
-    savedContent: data.file.content,
+    savedContent: content,
     dirty: false,
     outline: [],
     activeId: null,
@@ -257,7 +262,8 @@ function applyFile(get: GetState, set: SetState, data: FileOpenResult): void {
 function applyWorkspaceRoot(get: GetState, set: SetState, root: string): void {
   const recentWorkspaces = pushRecent(get().recentWorkspaces, { path: root, time: Date.now() })
   saveRecentWorkspaces(recentWorkspaces)
-  saveWorkspace(root)
+  // 独立窗口的工作区是临时的，不覆盖主窗口记下的那个
+  if (!detachedWindow) saveWorkspace(root)
   const current = get()
   // 当前文件不再属于新工作区时清空预览
   const keepFile = current.file !== null && isPathInside(root, current.file.path)
@@ -300,7 +306,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   saving: false,
   outline: [],
   activeId: null,
-  sidebarTab: initialSidebarTab(),
   recentFiles: [],
   recentWorkspaces: [],
   tabs: detachedWindow || !initialRestoreTabs() ? [] : loadTabs(),
@@ -324,7 +329,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ error: current.error })
     } else if (current.data) {
       set({ workspaceRoot: current.data })
-    } else {
+    } else if (!detachedWindow) {
       const saved = loadWorkspace()
       if (saved) {
         const result = await window.api.openWorkspace(saved)
@@ -366,6 +371,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ loading: true, error: null })
       const result = await window.api.openFileDialog()
       if (!result.ok) {
+        // 区外文件主进程已改在新窗口打开，这里不算错误
+        if (result.code === 'EEXTERNAL') {
+          set({ loading: false })
+          return
+        }
         set({ loading: false, error: result.error })
         return
       }
@@ -383,6 +393,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ loading: true, error: null })
       const result = await window.api.openPath(path)
       if (!result.ok) {
+        if (result.code === 'EEXTERNAL') {
+          set({ loading: false })
+          return
+        }
         if (result.code === 'ENOENT' || result.code === 'ENOTDIR') {
           const recentFiles = pruneRecent(get().recentFiles, path)
           saveRecentFiles(recentFiles)
@@ -395,6 +409,31 @@ export const useAppStore = create<AppState>((set, get) => ({
         return
       }
       applyFile(get, set, result.data)
+    })
+  },
+
+  async openPathInCurrentTab(path) {
+    return enqueue(async () => {
+      if (!(await confirmLoseChanges(get))) return
+      set({ loading: true, error: null })
+      const result = await window.api.openPath(path)
+      if (!result.ok) {
+        if (result.code === 'EEXTERNAL') {
+          set({ loading: false })
+          return
+        }
+        if (result.code === 'ENOENT' || result.code === 'ENOTDIR') {
+          const recentFiles = pruneRecent(get().recentFiles, path)
+          saveRecentFiles(recentFiles)
+          const tabs = get().tabs.filter((tab) => !samePath(tab, path))
+          if (!detachedWindow) saveTabs(tabs)
+          set({ loading: false, error: result.error, recentFiles, tabs })
+        } else {
+          set({ loading: false, error: result.error })
+        }
+        return
+      }
+      applyFile(get, set, result.data, { replaceCurrent: true })
     })
   },
 
@@ -438,6 +477,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (!(await confirmLoseChanges(get))) return
       const result = await window.api.openPath(path)
       if (!result.ok) {
+        if (result.code === 'EEXTERNAL') return
         set({ error: result.error })
         return
       }
@@ -605,7 +645,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   setContent(content) {
     const { file, savedContent } = get()
     if (!file) return
-    const dirty = content !== savedContent
+    // 编辑器里是 LF，磁盘上可能是 CRLF：只差换行符不算改动
+    const dirty = isContentDirty(content, savedContent)
     set({ file: { ...file, content }, dirty })
   },
 
@@ -641,8 +682,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const saved = result.data
     set({
-      file: { ...saved, content },
-      savedContent: content,
+      file: { ...saved, content: normalizeNewlines(content) },
+      savedContent: normalizeNewlines(content),
       dirty: false,
       saving: false
     })
@@ -657,7 +698,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ error: result.error })
       return
     }
-    set({ file: result.data, savedContent: result.data.content, dirty: false })
+    set({
+      file: { ...result.data, content: normalizeNewlines(result.data.content) },
+      savedContent: normalizeNewlines(result.data.content),
+      dirty: false
+    })
   },
 
   /** 用户选择「保留本地」：接受磁盘当前版本，仅同步 mtime，避免后续保存一直撞冲突 */
@@ -707,11 +752,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ activeId: id })
   },
 
-  setSidebarTab(tab) {
-    localStorage.setItem(SIDEBAR_TAB_KEY, tab)
-    set({ sidebarTab: tab })
-  },
-
   setSearchQuery(query) {
     set({ searchQuery: query })
   },
@@ -740,7 +780,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async openSearchResult(path, match) {
     const current = get().file
-    if (!current || !samePath(current.path, path)) await get().openPath(path)
+    if (!current || !samePath(current.path, path)) await get().openPathInCurrentTab(path)
     const file = get().file
     if (!file || !samePath(file.path, path)) return
     set({

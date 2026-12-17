@@ -96,32 +96,71 @@ body {
   background: var(--bg);
 }
 
-.sidebar-tabs {
-  display: flex;
-  gap: 4px;
+/* 左侧文件面板 + 右侧大纲面板共用的头部 */
+.panel-head {
   flex: none;
-  padding: 8px 8px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 6px 12px;
 }
 
-.sidebar-tabs button {
+.panel-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.panel-toggle {
   appearance: none;
   border: 0;
   background: none;
   color: var(--text-muted);
   font-size: 13px;
-  padding: 4px 10px;
+  line-height: 1;
+  padding: 4px 8px;
   border-radius: 6px;
   cursor: pointer;
 }
 
-.sidebar-tabs button:hover {
-  color: var(--text);
-}
-
-.sidebar-tabs button.active {
+.panel-toggle:hover {
   color: var(--text);
   background: var(--bg-hover);
-  font-weight: 600;
+}
+
+/* 面板收起后不占宽度：展开按钮挪到标签栏两端 */
+.tab-bar .panel-toggle {
+  flex: none;
+  align-self: center;
+  position: sticky;
+  z-index: 1;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  margin: 0 2px 2px;
+  line-height: 24px;
+  text-align: center;
+  background: var(--bg);
+}
+
+.tab-bar .panel-toggle.start {
+  left: 0;
+}
+
+.tab-bar .panel-toggle.end {
+  right: 0;
+  margin-left: auto;
+}
+
+.outline-panel {
+  width: 230px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
 }
 
 .sidebar-body {
@@ -396,11 +435,23 @@ body {
   cursor: default;
 }
 
-/* 工作区全文搜索 */
+/* 工作区全文搜索（常驻左侧面板顶部） */
 .search-panel {
+  flex: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  padding: 0 10px 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 45vh;
+  overflow-y: auto;
 }
 
 .search-input {

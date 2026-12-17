@@ -41,6 +41,16 @@ export class DirWatchers {
     this.entries.clear()
   }
 
+  /** 摘掉满足条件的目录监听（工作区不再覆盖这些目录时用） */
+  removeWhere(predicate: (dir: string) => boolean): void {
+    for (const [dir, entry] of Array.from(this.entries)) {
+      if (!predicate(dir)) continue
+      if (entry.timer) clearTimeout(entry.timer)
+      entry.watcher.close()
+      this.entries.delete(dir)
+    }
+  }
+
   private schedule(dir: string, entry: Waiter): void {
     if (entry.timer) clearTimeout(entry.timer)
     entry.timer = setTimeout(() => {

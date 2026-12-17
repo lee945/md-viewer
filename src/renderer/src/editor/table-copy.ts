@@ -1,4 +1,5 @@
 /** Rendered table helpers: DOM table and selection → Markdown source or plain text. */
+import { parseTableSource, serializeTable } from '@renderer/markdown/table-source'
 
 /** 单元格内联 DOM → Markdown，保留常见行内格式 */
 function inlineToMd(node: Node): string {
@@ -147,4 +148,15 @@ export function tableSelectionCopy(table: HTMLTableElement, range: Range): strin
     return cellMarkdown(only) || null
   }
   return tableSelectionToText(table, range)
+}
+
+/**
+ * 两份表格源码的数据是否相同（忽略空格、分隔行写法这类纯格式差异）。
+ * 写回 DOM 前用它判断"是不是真的改了内容"：只改了格式就不该把文档标成已修改。
+ */
+export function sameTableData(a: string, b: string): boolean {
+  const left = parseTableSource(a)
+  const right = parseTableSource(b)
+  if (!left || !right) return false
+  return serializeTable(left) === serializeTable(right)
 }

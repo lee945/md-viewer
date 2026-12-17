@@ -1,48 +1,31 @@
-import Outline from './Outline'
 import FileTree from './FileTree'
 import SearchPanel from './SearchPanel'
-import { useAppStore } from '@renderer/stores/app.store'
+import { usePanelStore } from '@renderer/stores/panel.store'
 
+/** 左侧面板：搜索常驻顶部 + 文件树。收起后不占位，展开按钮在标签栏左端 */
 export default function Sidebar() {
-  const file = useAppStore((s) => s.file)
-  const tab = useAppStore((s) => s.sidebarTab)
-  const setTab = useAppStore((s) => s.setSidebarTab)
-  // 没有文档时大纲无意义，强制显示文件树；搜索不依赖当前文档
-  const active = file || tab === 'search' ? tab : 'files'
+  const collapsed = usePanelStore((s) => s.collapsed.left)
+  const toggle = usePanelStore((s) => s.toggle)
+
+  if (collapsed) return null
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-tabs" role="tablist">
+    <aside className="sidebar" aria-label="文件面板">
+      <div className="panel-head">
+        <span className="panel-title">文件</span>
         <button
           type="button"
-          role="tab"
-          aria-selected={active === 'outline'}
-          className={active === 'outline' ? 'active' : ''}
-          onClick={() => setTab('outline')}
+          className="panel-toggle"
+          title="收起文件面板"
+          aria-label="收起文件面板"
+          onClick={() => toggle('left')}
         >
-          大纲
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={active === 'files'}
-          className={active === 'files' ? 'active' : ''}
-          onClick={() => setTab('files')}
-        >
-          文件
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={active === 'search'}
-          className={active === 'search' ? 'active' : ''}
-          onClick={() => setTab('search')}
-        >
-          搜索
+          «
         </button>
       </div>
+      <SearchPanel />
       <div className="sidebar-body">
-        {active === 'outline' ? <Outline /> : active === 'files' ? <FileTree /> : <SearchPanel />}
+        <FileTree />
       </div>
     </aside>
   )

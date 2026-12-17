@@ -82,6 +82,8 @@ export type IpcErrorCode =
   | 'ECONFLICT'
   | 'EEXIST'
   | 'EINVAL'
+  /** 文件不在当前窗口的工作区里，已改在新窗口打开 */
+  | 'EEXTERNAL'
   | 'UNKNOWN'
 
 export type IpcResult<T> =
@@ -160,6 +162,8 @@ export interface DesktopAPI {
   deleteEntry(targetPath: string): Promise<IpcResult<{ path: string } | null>>
   /** 在资源管理器中定位文件/文件夹 */
   showInFolder(targetPath: string): void
+  /** 从侧栏把文件/文件夹拖到系统里（资源管理器、聊天窗口等能收到真实文件） */
+  startDrag(targetPath: string): void
   /** 用新窗口打开文档 */
   openInNewWindow(filePath: string): void
   /** 在工作区内递归搜索文本文件（字面量、忽略大小写） */

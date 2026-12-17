@@ -30,7 +30,7 @@ import { renderMermaidSvg, mermaidErrorMessage } from '@renderer/markdown/mermai
 import { openImageMenu } from '@renderer/stores/image.store'
 import { openImage } from '@renderer/image/actions'
 
-import { tableSelectionCopy, tableToMarkdown } from './table-copy'
+import { sameTableData, tableSelectionCopy, tableToMarkdown } from './table-copy'
 
 export type LiveMode = 'ir' | 'wysiwyg'
 
@@ -820,6 +820,9 @@ class TableWidget extends WidgetType {
     if (view.state.doc.sliceString(this.from, this.to) !== this.source) return
     const next = tableToMarkdown(table as HTMLTableElement, this.source)
     if (next === this.source) return
+    // 重新序列化 DOM 可能只是变了格式（例如 `|---|---|` 写成 `| --- |`）；数据没变就别写回，
+    // 否则切文件 / 组件重建时会平白把文档标成"已修改"
+    if (sameTableData(this.source, next)) return
     view.dispatch({ changes: { from: this.from, to: this.to, insert: next } })
   }
   /** 结构化编辑：先按当前 DOM 序列化（吸收未提交的单元格改动），改源码后整块替换 */

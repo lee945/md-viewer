@@ -9,6 +9,7 @@ import {
   type OutlineItem
 } from '@renderer/stores/app.store'
 import { samePath, loadEditorScroll, saveEditorScroll } from '@renderer/stores/persist'
+import { normalizeNewlines } from '@shared/text'
 import { uniqueHeadingId } from '@renderer/markdown/slug'
 import { stripHeadingMarks } from '@renderer/markdown/toc'
 import { resolveRelative } from '@renderer/markdown/paths'
@@ -55,7 +56,7 @@ function takeState(path: string, content: string): EditorState | null {
   if (!cached) return null
   // 编辑器内部统一是 LF，磁盘内容可能是 CRLF，比较前先归一化；
   // 内容已变（丢弃改动 / 外部修改 / 重新打开）就作废历史
-  if (cached.doc.toString() !== content.replace(/\r\n?/g, '\n')) {
+  if (cached.doc.toString() !== normalizeNewlines(content)) {
     stateCache.delete(key)
     return null
   }
@@ -226,7 +227,7 @@ export default function EditorPane({ onReady, onContent, onSave }: Props) {
     if (view.composing) return
     const current = view.state.doc.toString()
     // 编辑器内部统一 LF，磁盘可能是 CRLF：先归一化，避免仅换行符不同就整篇重写（会污染撤销历史）
-    const next = fileContent.replace(/\r\n?/g, '\n')
+    const next = normalizeNewlines(fileContent)
     if (current === next) return
     if (timerRef.current) {
       window.clearTimeout(timerRef.current)
