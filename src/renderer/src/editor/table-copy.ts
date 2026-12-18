@@ -1,4 +1,5 @@
 /** Rendered table helpers: DOM table and selection → Markdown source or plain text. */
+import { md } from '@renderer/markdown/parser'
 import { parseTableSource, serializeTable } from '@renderer/markdown/table-source'
 
 /** 单元格内联 DOM → Markdown，保留常见行内格式 */
@@ -150,13 +151,67 @@ export function tableSelectionCopy(table: HTMLTableElement, range: Range): strin
   return tableSelectionToText(table, range)
 }
 
+/** 会受写法影响渲染结果的字符：只有这些单元格才值得渲染一遍再比较 */
+const MARKUP_CHARS = new Set(['<', '[', '*', '_', '`', '~', '&', '!', '\\'])
+
+function collapse(text: string): string {
+  return text.trim().replace(/\s+/g, ' ')
+}
+
+function hasMarkup(text: string): boolean {
+  for (const ch of text) if (MARKUP_CHARS.has(ch)) return true
+  return false
+}
+
+/** 单元格源码 → 渲染后的 HTML，作为「内容是否相同」的比较依据 */
+function cellHtml(source: string): string {
+  return collapse(md.renderInline(source))
+}
+
 /**
- * 两份表格源码的数据是否相同（忽略空格、分隔行写法这类纯格式差异）。
+ * 两个单元格是不是同一份内容。
+ * 源码写法可能不同但渲染结果一样：`<url>` / `[url](url)`、`_x_` / `*x*`、裸链接 / 尖括号链接……
+ * 这类差异不该被当成内容改动写回文档。
+ */
+function sameCell(left: string, right: string): boolean {
+  const a = collapse(left)
+  const b = collapse(right)
+  if (a === b) return true
+  if (!hasMarkup(a) && !hasMarkup(b)) return false
+  return cellHtml(a) === cellHtml(b)
+}
+
+/**
+ * 两份表格源码的数据是否相同（忽略空格、分隔行写法、行内标记写法这类纯格式差异）。
  * 写回 DOM 前用它判断"是不是真的改了内容"：只改了格式就不该把文档标成已修改。
  */
 export function sameTableData(a: string, b: string): boolean {
   const left = parseTableSource(a)
   const right = parseTableSource(b)
   if (!left || !right) return false
-  return serializeTable(left) === serializeTable(right)
+  if (serializeTable(left) === serializeTable(right)) return true
+  if (left.header.length !== right.header.length || left.rows.length !== right.rows.length) return false
+  if (left.aligns.some((align, i) => align !== right.aligns[i])) return false
+  const leftRows = [left.header, ...left.rows]
+  const rightRows = [right.header, ...right.rows]
+  return leftRows.every((row, y) => row.every((cell, x) => sameCell(cell, rightRows[y][x])))
+}
+
+/**
+ * 把 DOM 往返得到的表格源码贴回原源码：语义没变的单元格沿用原写法。
+ * 用户只改一格时，别把整表的 `<url>`、`_x_` 之类写法顺手换掉。
+ */
+export function refineTableSource(original: string, serialized: string): string {
+  const before = parseTableSource(original)
+  const after = parseTableSource(serialized)
+  if (!before || !after) return serialized
+  if (before.header.length !== after.header.length || before.rows.length !== after.rows.length) {
+    return serialized
+  }
+  const pick = (old: string, next: string): string => (sameCell(old, next) ? old : next)
+  return serializeTable({
+    header: before.header.map((cell, i) => pick(cell, after.header[i])),
+    aligns: after.aligns,
+    rows: before.rows.map((row, y) => row.map((cell, x) => pick(cell, after.rows[y][x])))
+  })
 }

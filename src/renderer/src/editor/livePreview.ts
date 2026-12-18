@@ -30,7 +30,7 @@ import { renderMermaidSvg, mermaidErrorMessage } from '@renderer/markdown/mermai
 import { openImageMenu } from '@renderer/stores/image.store'
 import { openImage } from '@renderer/image/actions'
 
-import { sameTableData, tableSelectionCopy, tableToMarkdown } from './table-copy'
+import { refineTableSource, sameTableData, tableSelectionCopy, tableToMarkdown } from './table-copy'
 
 export type LiveMode = 'ir' | 'wysiwyg'
 
@@ -789,6 +789,8 @@ class TableWidget extends WidgetType {
   private wrap: HTMLElement | null = null
   private activeCell: { row: number; col: number } | null = null
   private view: EditorView | null = null
+  /** 建 DOM 时的表格快照：DOM 没动过就说明用户没在单元格里改过字，不必回写 */
+  private snapshot = ''
   constructor(
     private readonly html: string,
     private readonly source: string,
@@ -818,7 +820,11 @@ class TableWidget extends WidgetType {
     if (!table || this.to > view.state.doc.length) return
     // 编辑期间文档若被外部改动，位置可能已失效，禁止盲写
     if (view.state.doc.sliceString(this.from, this.to) !== this.source) return
-    const next = tableToMarkdown(table as HTMLTableElement, this.source)
+    // 用户没在表格里动过 DOM：不回写。DOM → Markdown 是单向有损的
+    //（`<url>` 会被写成 `[url](url)`、相对图片会被写成 md-asset 地址……），
+    // 平白回写就会把文档标成「已修改」，一打开文件就变成有改动
+    if (table.innerHTML === this.snapshot) return
+    const next = refineTableSource(this.source, tableToMarkdown(table as HTMLTableElement, this.source))
     if (next === this.source) return
     // 重新序列化 DOM 可能只是变了格式（例如 `|---|---|` 写成 `| --- |`）；数据没变就别写回，
     // 否则切文件 / 组件重建时会平白把文档标成"已修改"
@@ -836,7 +842,7 @@ class TableWidget extends WidgetType {
     if (view.state.doc.sliceString(this.from, this.to) !== this.source) return
     const table = this.wrap?.querySelector('table') as HTMLTableElement | null
     if (!table) return
-    const current = tableToMarkdown(table, this.source)
+    const current = refineTableSource(this.source, tableToMarkdown(table, this.source))
     const data = parseTableSource(current)
     if (!data) return
     const next = applyTableEdit(data, edit)
@@ -956,6 +962,8 @@ class TableWidget extends WidgetType {
     // 若逐单元格设为宿主，原生选区会被钳制在单个单元格内
     table.setAttribute('contenteditable', 'plaintext-only')
     table.spellcheck = false
+    // 回写判断用的快照（不含外层属性，只记表格内容）
+    this.snapshot = table.innerHTML
     for (const img of Array.from(wrap.querySelectorAll('img'))) {
       const remeasure = (): void => view.requestMeasure()
       img.addEventListener('load', remeasure, { once: true })

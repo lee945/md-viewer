@@ -197,11 +197,14 @@
 .markdown-body pre code {
   display: block;
   padding: 14px 16px;
-  overflow-x: auto;
   font-size: max(12px, calc(var(--reading-font-size, 15px) - 2px));
   line-height: 1.6;
   background: transparent;
   border: 0;
+  /* 长行按容器宽度软换行（Typora 式），小窗口里不再横向滚动 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* 代码块行号：每行一个 .line 元素（Shiki 高亮结果自带，纯文本代码由 parser 逐行包裹）。
