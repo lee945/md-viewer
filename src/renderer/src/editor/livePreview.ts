@@ -341,6 +341,8 @@ function revealOnMousedown(
 class CodeBlockWidget extends WidgetType {
   private wrap: HTMLElement | null = null
   private view: EditorView | null = null
+  /** 建 DOM 时 <pre> 的快照：DOM 没动过就说明用户没在代码块里改过字，不必回写 */
+  private snapshot = ''
   constructor(
     private readonly code: string,
     private readonly html: string,
@@ -355,7 +357,9 @@ class CodeBlockWidget extends WidgetType {
     /** 围栏代码块可改语言；缩进代码块没有围栏，传 null */
     private readonly rebuildWithLang: ((code: string, lang: string) => string) | null = null,
     /** 显示行号（阅读设置） */
-    private readonly lineNumbers: boolean = false
+    private readonly lineNumbers: boolean = false,
+    /** 源码里代码末尾、闭合围栏前的空行数（fencedCode 会 trim 掉，写回时要补回来） */
+    private readonly tailBlanks: number = 0
   ) {
     super()
   }
@@ -416,7 +420,12 @@ class CodeBlockWidget extends WidgetType {
     if (!pre || this.to > view.state.doc.length) return
     // 编辑期间文档若被外部改动，位置可能已失效，禁止盲写
     if (view.state.doc.sliceString(this.from, this.to) !== this.source) return
-    const next = this.rebuild(CodeBlockWidget.editableText(pre))
+    // 没在代码块里动过 DOM：不回写。渲染出来的 DOM 表达不了源码里的所有写法
+    //（例如围栏前的末尾空行在 Shiki 输出里没有 .line 节点），平白回写就会把文档标成「已修改」
+    if (pre.innerHTML === this.snapshot) return
+    const text = CodeBlockWidget.editableText(pre)
+    if (text === this.code) return
+    const next = this.rebuild(text + '\n'.repeat(this.tailBlanks))
     if (next === this.source) return
     view.dispatch({ changes: { from: this.from, to: this.to, insert: next } })
   }
@@ -435,7 +444,8 @@ class CodeBlockWidget extends WidgetType {
     if (this.to > view.state.doc.length) return
     if (view.state.doc.sliceString(this.from, this.to) !== this.source) return
     const pre = this.wrap?.querySelector('pre')
-    const code = pre ? CodeBlockWidget.editableText(pre) : this.code
+    const text = pre ? CodeBlockWidget.editableText(pre) : this.code
+    const code = text + '\n'.repeat(this.tailBlanks)
     const next = this.rebuildWithLang(code, lang)
     if (next === this.source) return
     view.dispatch({
@@ -528,6 +538,8 @@ class CodeBlockWidget extends WidgetType {
       pre.spellcheck = false
       // 行数变化时让 CM 重新量高，避免编辑中的代码盖住下方内容
       pre.addEventListener('input', () => view.requestMeasure())
+      // 回写判断用的快照（只记 <pre> 内容）
+      this.snapshot = pre.innerHTML
     }
     if (this.rebuildWithLang) {
       // 语言标签：点开可选常用语言，也可以直接输入语言名
@@ -2063,6 +2075,16 @@ function buildRenderedBlocks(
             addBlock(from, to, new MermaidWidget(code, from, getTheme().scheme))
             return false
           }
+          // 代码末尾、闭合围栏前的空行：fencedCode 会把它们 trim 掉（DOM 里也显示不出来），
+          // 写回时按源码原样补回来，别丢行
+          let tailBlanks = 0
+          for (let n = lastContent; n >= firstContent; n--) {
+            const lineText = stripQuoteMarks(doc.line(n).text)
+            let cut = 0
+            while (cut < indent.length && (lineText[cut] === ' ' || lineText[cut] === '\t')) cut++
+            if (lineText.slice(cut) !== '') break
+            tailBlanks++
+          }
           addBlock(
             from,
             to,
@@ -2077,7 +2099,8 @@ function buildRenderedBlocks(
               doc.sliceString(from, to),
               rebuild,
               rebuildWithLang,
-              theme.codeLineNumbers === true
+              theme.codeLineNumbers === true,
+              tailBlanks
             )
           )
           return false

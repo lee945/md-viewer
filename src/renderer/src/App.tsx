@@ -26,7 +26,12 @@ import { renderMarkdown } from '@renderer/markdown/render'
 import { buildStandaloneHtml, inlineExportImages, inlineKatexCss, renderMermaidForExport } from './export/exportDoc'
 import { FONT_STACKS } from '@shared/reading'
 import { shouldAutoSave } from './editor/autosave'
-import { DRAFT_WRITE_DELAY_MS, formatDraftTime, shouldOfferRecovery } from './stores/drafts'
+import {
+  DRAFT_WRITE_DELAY_MS,
+  formatDraftTime,
+  sameDraftContent,
+  shouldOfferRecovery
+} from './stores/drafts'
 import { paletteToVars, themeVarsCss, THEMES } from '@shared/themes'
 import { normalizeNewlines } from '@shared/text'
 
@@ -178,7 +183,7 @@ export default function App() {
       const read = await window.api.readDraft(hit.key)
       if (cancelled || !read.ok || !read.data) return
       // 草稿与磁盘内容一致说明没有未保存内容，直接清掉
-      if (read.data.content === current.content) {
+      if (sameDraftContent(read.data.content, current.content)) {
         void window.api.clearDraft(current.path)
         return
       }
