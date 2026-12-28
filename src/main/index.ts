@@ -297,29 +297,46 @@ function createDetachedWindow(filePath: string, workspaceRoot: string | null): v
   }
 }
 
+/**
+ * 菜单命令要发给「用户正在操作的那个窗口」：现在除了主窗口还有独立窗口（区外文件自动新开），
+ * 以前一律 mainWindow.webContents.send，在独立窗口里点导出/保存/视图菜单没反应
+ *（命令发去了主窗口，甚至是一个只有欢迎页的窗口）。
+ */
+function menuTargetWindow(win: BrowserWindow | null | undefined): BrowserWindow | null {
+  if (win && !win.isDestroyed()) return win
+  const focused = BrowserWindow.getFocusedWindow()
+  if (focused && !focused.isDestroyed()) return focused
+  if (mainWindow && !mainWindow.isDestroyed()) return mainWindow
+  return BrowserWindow.getAllWindows().find((w) => !w.isDestroyed()) ?? null
+}
+
+function sendMenu(win: BrowserWindow | null | undefined, channel: string, ...args: unknown[]): void {
+  menuTargetWindow(win)?.webContents.send(channel, ...args)
+}
+
 function refreshMenu(): void {
   buildMenu({
-    openFile: () => mainWindow?.webContents.send(IPC.menuOpenFile),
-    openFolder: () => mainWindow?.webContents.send(IPC.menuOpenFolder),
-    saveFile: () => mainWindow?.webContents.send(IPC.menuSaveFile),
-    insertTable: () => mainWindow?.webContents.send(IPC.menuInsertTable),
-    exportHtml: () => mainWindow?.webContents.send(IPC.menuExportHtml),
-    exportPdf: () => mainWindow?.webContents.send(IPC.menuExportPdf),
-    setReading: (patch) => mainWindow?.webContents.send(IPC.menuSetReading, patch),
-    setTheme: (theme) => mainWindow?.webContents.send(IPC.menuSetTheme, theme),
-    setPreset: (preset) => mainWindow?.webContents.send(IPC.menuSetPreset, preset),
-    setCustomTheme: (name) => mainWindow?.webContents.send(IPC.menuSetCustomTheme, name),
+    openFile: (win) => sendMenu(win, IPC.menuOpenFile),
+    openFolder: (win) => sendMenu(win, IPC.menuOpenFolder),
+    saveFile: (win) => sendMenu(win, IPC.menuSaveFile),
+    insertTable: (win) => sendMenu(win, IPC.menuInsertTable),
+    exportHtml: (win) => sendMenu(win, IPC.menuExportHtml),
+    exportPdf: (win) => sendMenu(win, IPC.menuExportPdf),
+    setReading: (patch, win) => sendMenu(win, IPC.menuSetReading, patch),
+    setTheme: (theme, win) => sendMenu(win, IPC.menuSetTheme, theme),
+    setPreset: (preset, win) => sendMenu(win, IPC.menuSetPreset, preset),
+    setCustomTheme: (name, win) => sendMenu(win, IPC.menuSetCustomTheme, name),
     openThemesFolder: () => openThemesFolder(),
-    reloadThemes: () => {
+    reloadThemes: (win) => {
       refreshMenu()
       // 顺带让渲染进程重读一遍 css（改完主题不用重启）
-      mainWindow?.webContents.send(IPC.menuSetCustomTheme, prefs.customTheme)
+      sendMenu(win, IPC.menuSetCustomTheme, prefs.customTheme)
     },
-    setViewMode: (mode) => mainWindow?.webContents.send(IPC.menuSetViewMode, mode),
-    setImageSaveMode: (mode) => mainWindow?.webContents.send(IPC.menuSetImageSaveMode, mode),
-    setAutoSave: (minutes) => mainWindow?.webContents.send(IPC.menuSetAutoSave, minutes),
-    setRestoreTabs: (value) => mainWindow?.webContents.send(IPC.menuSetRestoreTabs, value),
-    closeAllTabs: () => mainWindow?.webContents.send(IPC.menuCloseAllTabs),
+    setViewMode: (mode, win) => sendMenu(win, IPC.menuSetViewMode, mode),
+    setImageSaveMode: (mode, win) => sendMenu(win, IPC.menuSetImageSaveMode, mode),
+    setAutoSave: (minutes, win) => sendMenu(win, IPC.menuSetAutoSave, minutes),
+    setRestoreTabs: (value, win) => sendMenu(win, IPC.menuSetRestoreTabs, value),
+    closeAllTabs: (win) => sendMenu(win, IPC.menuCloseAllTabs),
     prefs,
     customThemes: listCustomThemes()
   })

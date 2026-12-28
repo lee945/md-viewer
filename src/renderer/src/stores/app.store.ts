@@ -323,6 +323,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     const last = loadLastFile()
     set({ recentFiles: loadRecentFiles(), recentWorkspaces: loadRecentWorkspaces() })
 
+    // 启动参数带了文件（双击 .md / 文件关联，或进程重启后补发的启动文件）：
+    // 直接在当前窗口打开它，不要走「区外文件 → 另开窗口」那条路。
+    // 上次的工作区如果还包含这个文件就沿用（子树还看得到）；不包含就换成文件所在目录。
+    const startupPath = await window.api.takeStartupFile()
+    if (startupPath) {
+      const savedRoot = !detachedWindow ? loadWorkspace() : null
+      if (savedRoot && isPathInside(savedRoot, startupPath)) {
+        const restored = await window.api.openWorkspace(savedRoot)
+        if (restored.ok) set({ workspaceRoot: restored.data })
+        else saveWorkspace(null)
+      }
+      await get().openPath(startupPath)
+      return
+    }
+
     // 主进程是工作区根的唯一权威；持久化值只在主进程为空时用于恢复
     const current = await window.api.getWorkspace()
     if (!current.ok) {
@@ -342,11 +357,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }
 
-    const path = await window.api.takeStartupFile()
-    if (path) {
-      await get().openPath(path)
-      return
-    }
     // 独立窗口通过查询参数指定要打开的文档，不做会话恢复
     const queryFile = new URLSearchParams(window.location.search).get('file')
     if (queryFile) {
