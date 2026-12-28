@@ -43,6 +43,8 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 let mainWindow: BrowserWindow | null = null
+/** 最近一次获得焦点的窗口（主窗口关闭后只剩独立窗口时，second-instance 仍能找到它） */
+let lastActiveWindow: BrowserWindow | null = null
 let startupFile: string | null = null
 let rendererReady = false
 let pendingPath: string | null = null
@@ -396,15 +398,32 @@ function flushPending(): void {
   pendingPath = null
 }
 
-function sendOpen(filePath: string): void {
-  if (!mainWindow) return
-  if (mainWindow.isMinimized()) mainWindow.restore()
-  mainWindow.focus()
-  if (rendererReady) {
-    mainWindow.webContents.send(IPC.openFileFromMain, filePath)
-  } else {
-    pendingPath = filePath
+/** 把「双击 / 文件关联第二次启动」的文档交给一个已有窗口；可以是主窗口，也可以是独立窗口 */
+function sendOpenToWindow(win: BrowserWindow, filePath: string): void {
+  if (win.isDestroyed()) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  const deliver = (): void => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.openFileFromMain, filePath)
   }
+  if (win === mainWindow) {
+    if (rendererReady) deliver()
+    else pendingPath = filePath
+    return
+  }
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', deliver)
+  else deliver()
+}
+
+/** second-instance 的落点：优先用户实际在用的窗口，其次最近活跃的，再退回主窗口 / 任一窗口 */
+function pickOpenTargetWindow(): BrowserWindow | null {
+  const alive = (win: BrowserWindow | null | undefined): win is BrowserWindow => win != null && !win.isDestroyed()
+  const focused = BrowserWindow.getFocusedWindow()
+  if (alive(focused)) return focused
+  if (alive(lastActiveWindow)) return lastActiveWindow
+  if (alive(mainWindow)) return mainWindow
+  return BrowserWindow.getAllWindows().find(alive) ?? null
 }
 
 function createWindow(): void {
@@ -1040,10 +1059,22 @@ if (!gotLock) {
 } else {
   app.on('second-instance', (_event, argv) => {
     const target = findMarkdownArg(argv)
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.focus()
-    if (target) sendOpen(target)
+    const win = pickOpenTargetWindow()
+    if (!win) {
+      // 主窗口已关闭、也没有任何独立窗口存活：重新起一个窗口并把文档交给它
+      if (!target) return
+      startupFile = target
+      createWindow()
+      return
+    }
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    if (target) sendOpenToWindow(win, target)
+  })
+
+  app.on('browser-window-focus', (_event, win) => {
+    lastActiveWindow = win
   })
 
   app.whenReady().then(() => {
